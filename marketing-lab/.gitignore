@@ -1,0 +1,5 @@
+data/
+out/
+.venv/
+*.blend1
+__pycache__/

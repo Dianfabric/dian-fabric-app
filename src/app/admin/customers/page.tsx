@@ -100,9 +100,14 @@ export default function CatalogAdminCustomersPage() {
             <h1 className="mt-2 text-3xl font-extrabold text-[var(--navy)]">회원 관리</h1>
             <p className="mt-2 text-sm text-[var(--navy2)]">catalog_customers 전용 관리자입니다. swatch 고객 DB와 분리됩니다.</p>
           </div>
-          <Link href="/fabrics" className="rounded-2xl border border-[var(--line)] bg-white px-5 py-3 text-sm font-bold text-[var(--navy)]">
-            원단 컬렉션으로
-          </Link>
+          <div className="flex gap-2">
+            <Link href="/admin/sample-requests" className="rounded-2xl border border-[var(--line)] bg-white px-5 py-3 text-sm font-bold text-[var(--navy)]">
+              샘플 신청
+            </Link>
+            <Link href="/fabrics" className="rounded-2xl border border-[var(--line)] bg-white px-5 py-3 text-sm font-bold text-[var(--navy)]">
+              원단 컬렉션으로
+            </Link>
+          </div>
         </div>
 
         <div className="mt-8 grid gap-3 sm:grid-cols-3">

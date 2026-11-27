@@ -15,6 +15,10 @@ type Props = {
   initialFabrics: SampleFabric[];
   utmSource: string;
   utmCampaign: string;
+  /** Landing pages that let people pick fabrics elsewhere on the page pass the selection in (controlled mode). */
+  selection?: { ids: ReadonlySet<string>; toggle: (id: string) => void };
+  /** Rendered inside another page: no page background, no page header. */
+  embedded?: boolean;
 };
 
 type Fields = {
@@ -107,8 +111,10 @@ function Field({
   );
 }
 
-export default function SampleRequestForm({ initialFabrics, utmSource, utmCampaign }: Props) {
-  const [selected, setSelected] = useState<Set<string>>(() => new Set(initialFabrics.map((f) => f.id)));
+export default function SampleRequestForm({ initialFabrics, utmSource, utmCampaign, selection, embedded = false }: Props) {
+  const [ownSelected, setOwnSelected] = useState<Set<string>>(() => new Set(initialFabrics.map((f) => f.id)));
+  const selected: ReadonlySet<string> = selection ? selection.ids : ownSelected;
+  const rootRef = useRef<HTMLDivElement>(null);
   const [fields, setFields] = useState<Fields>(EMPTY);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -132,12 +138,14 @@ export default function SampleRequestForm({ initialFabrics, utmSource, utmCampai
   }
 
   function toggleFabric(id: string) {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+    if (selection) selection.toggle(id);
+    else
+      setOwnSelected((prev) => {
+        const next = new Set(prev);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      });
     if (errors.fabrics) {
       setErrors((prev) => {
         const next = { ...prev };
@@ -186,7 +194,8 @@ export default function SampleRequestForm({ initialFabrics, utmSource, utmCampai
       const json = (await res.json().catch(() => ({}))) as { ok?: boolean; field?: string; error?: string };
       if (res.ok && json.ok) {
         setStatus("done");
-        window.scrollTo({ top: 0, behavior: "smooth" });
+        if (embedded) requestAnimationFrame(() => rootRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+        else window.scrollTo({ top: 0, behavior: "smooth" });
         return;
       }
       setStatus("idle");
@@ -198,13 +207,14 @@ export default function SampleRequestForm({ initialFabrics, utmSource, utmCampai
   }
 
   if (status === "done") {
+    const Title = embedded ? "h2" : "h1";
     return (
-      <div className="px-4 py-16">
+      <div ref={rootRef} className={embedded ? "scroll-mt-24" : "px-4 py-16"}>
         <div className="mx-auto max-w-xl rounded-3xl border border-[var(--line)] bg-white p-8 text-center shadow-sm sm:p-12">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[var(--navy)] text-2xl text-white" aria-hidden>
             ✓
           </div>
-          <h1 className="mt-6 text-2xl font-extrabold text-[var(--navy)]">샘플 신청이 접수되었습니다</h1>
+          <Title className="mt-6 text-2xl font-extrabold text-[var(--navy)]">샘플 신청이 접수되었습니다</Title>
           <p className="mt-3 leading-7 text-[var(--navy2)]">담당자가 확인 후 연락드립니다.</p>
           <p className="mt-6 text-sm text-[var(--navy2)]">
             문의: 고객센터{" "}
@@ -224,18 +234,22 @@ export default function SampleRequestForm({ initialFabrics, utmSource, utmCampai
   }
 
   const selectedCount = initialFabrics.filter((f) => selected.has(f.id)).length;
+  // In controlled mode the selection can change outside this form, so a "pick a fabric" error goes away on its own.
+  const fabricsError = selectedCount ? undefined : errors.fabrics;
 
   return (
-    <div className="bg-[var(--soft)] px-4 pb-16 pt-10 sm:pt-14">
+    <div ref={rootRef} className={embedded ? "scroll-mt-24" : "bg-[var(--soft)] px-4 pb-16 pt-10 sm:pt-14"}>
       <form onSubmit={onSubmit} noValidate className="mx-auto max-w-2xl space-y-5">
-        <header className="px-1 pb-2">
-          <p className="text-xs font-bold tracking-[.22em] text-[var(--muted)]">SAMPLE REQUEST</p>
-          <h1 className="mt-2 text-3xl font-extrabold text-[var(--navy)]">원단 샘플 신청</h1>
-          <p className="mt-3 leading-7 text-[var(--navy2)]">
-            보고 싶은 원단을 실물 샘플로 받아보세요.
-            <br className="hidden sm:block" /> 로그인 없이 이 페이지에서 바로 신청할 수 있습니다.
-          </p>
-        </header>
+        {embedded ? null : (
+          <header className="px-1 pb-2">
+            <p className="text-xs font-bold tracking-[.22em] text-[var(--muted)]">SAMPLE REQUEST</p>
+            <h1 className="mt-2 text-3xl font-extrabold text-[var(--navy)]">원단 샘플 신청</h1>
+            <p className="mt-3 leading-7 text-[var(--navy2)]">
+              보고 싶은 원단을 실물 샘플로 받아보세요.
+              <br className="hidden sm:block" /> 로그인 없이 이 페이지에서 바로 신청할 수 있습니다.
+            </p>
+          </header>
+        )}
 
         <Section step="1" title="신청 원단">
           {initialFabrics.length ? (
@@ -243,7 +257,7 @@ export default function SampleRequestForm({ initialFabrics, utmSource, utmCampai
               <p className="mb-3 text-sm text-[var(--navy2)]">
                 선택한 원단 <strong className="text-[var(--navy)]">{selectedCount}</strong>개 · 누르면 선택이 바뀝니다
               </p>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <div className={`grid gap-3 ${embedded ? "grid-cols-3 sm:grid-cols-5" : "grid-cols-2 sm:grid-cols-3"}`}>
                 {initialFabrics.map((fabric) => {
                   const on = selected.has(fabric.id);
                   return (
@@ -270,8 +284,8 @@ export default function SampleRequestForm({ initialFabrics, utmSource, utmCampai
                           ✓
                         </span>
                       </div>
-                      <div className="px-3 py-2.5">
-                        <p className="truncate text-sm font-bold text-[var(--navy)]">{fabric.name}</p>
+                      <div className={embedded ? "px-2.5 py-2" : "px-3 py-2.5"}>
+                        <p className={`truncate font-bold text-[var(--navy)] ${embedded ? "text-[13px]" : "text-sm"}`}>{fabric.name}</p>
                         <p className="text-xs text-[var(--navy2)]">#{fabric.color_code}</p>
                       </div>
                     </button>
@@ -284,7 +298,7 @@ export default function SampleRequestForm({ initialFabrics, utmSource, utmCampai
             id="sample-extra"
             label={initialFabrics.length ? "그 외 원하는 원단" : "받아보실 원단"}
             required={!initialFabrics.length}
-            error={errors.fabrics || errors.extraFabrics}
+            error={fabricsError || errors.extraFabrics}
             hint={
               <>
                 원단명과 컬러번호를 쉼표로 구분해 적어 주세요. 예: <span className="whitespace-nowrap">LD2101P-05</span>,{" "}
@@ -298,8 +312,8 @@ export default function SampleRequestForm({ initialFabrics, utmSource, utmCampai
               maxLength={SAMPLE_LIMITS.extraFabrics}
               value={fields.extraFabrics}
               onChange={(e) => set("extraFabrics", e.target.value)}
-              aria-invalid={!!(errors.fabrics || errors.extraFabrics)}
-              aria-describedby={errors.fabrics || errors.extraFabrics ? "sample-extra-error" : undefined}
+              aria-invalid={!!(fabricsError || errors.extraFabrics)}
+              aria-describedby={fabricsError || errors.extraFabrics ? "sample-extra-error" : undefined}
               className={`${inputClass} resize-none`}
             />
           </Field>

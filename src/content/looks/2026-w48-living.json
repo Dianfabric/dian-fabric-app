@@ -1,0 +1,82 @@
+{
+  "slug": "2026-w48-living",
+  "publishedAt": "2026-11-30",
+  "eyebrow": "LIVING ROOM EDIT",
+  "title": ["원단 5가지로 꾸민", "거실 5곳"],
+  "lead": "같은 원단, 다른 분위기. 마음에 드는 원단을 담아 실물 샘플로 받아보세요.",
+  "ogImage": "/looks/2026-w48-living/og.jpg",
+  "fabrics": [
+    { "code": "LD2113B-03", "label": "라이트 그레이" },
+    { "code": "LD2305B-25", "label": "헤링본" },
+    { "code": "LD1906P-53", "label": "포레스트 벨벳" },
+    { "code": "LD1906P-43", "label": "브론즈 벨벳" },
+    { "code": "LD2240B-06", "label": "토스트" }
+  ],
+  "spaces": [
+    {
+      "tag": "SEOUL HIGH-RISE",
+      "title": "한강이 보이는 거실",
+      "image": "/looks/2026-w48-living/seoul-highrise.jpg",
+      "alt": "한강이 내다보이는 고층 아파트 거실. 라이트 그레이 소파와 포레스트 벨벳 암체어, 토스트 오토만",
+      "uses": [
+        { "code": "LD2113B-03", "role": "소파" },
+        { "code": "LD1906P-53", "role": "암체어" },
+        { "code": "LD2240B-06", "role": "오토만" },
+        { "code": "LD1906P-43", "role": "쿠션" },
+        { "code": "LD2305B-25", "role": "쿠션" }
+      ]
+    },
+    {
+      "tag": "PARISIAN APARTMENT",
+      "title": "파리 아파트의 오후",
+      "image": "/looks/2026-w48-living/parisian.jpg",
+      "alt": "몰딩 벽과 대리석 벽난로가 있는 파리풍 거실. 포레스트 벨벳 곡선 소파와 브론즈 벨벳 암체어",
+      "uses": [
+        { "code": "LD1906P-53", "role": "소파" },
+        { "code": "LD1906P-43", "role": "암체어" },
+        { "code": "LD2240B-06", "role": "풋스툴" },
+        { "code": "LD2113B-03", "role": "쿠션" },
+        { "code": "LD2305B-25", "role": "쿠션" }
+      ]
+    },
+    {
+      "tag": "MID-CENTURY",
+      "title": "미드센추리 라운지",
+      "image": "/looks/2026-w48-living/midcentury.jpg",
+      "alt": "월넛 가구와 턴테이블이 있는 미드센추리 거실. 헤링본 소파와 토스트 라운지 체어",
+      "uses": [
+        { "code": "LD2305B-25", "role": "소파" },
+        { "code": "LD2240B-06", "role": "라운지 체어" },
+        { "code": "LD2113B-03", "role": "푸프" },
+        { "code": "LD1906P-43", "role": "쿠션" },
+        { "code": "LD1906P-53", "role": "쿠션" }
+      ]
+    },
+    {
+      "tag": "MODERN HANOK",
+      "title": "모던 한옥의 대청마루",
+      "image": "/looks/2026-w48-living/hanok-modern.jpg",
+      "alt": "목구조와 한지 문이 있는 모던 한옥 거실. 라이트 그레이 소파와 포레스트 벨벳 방석",
+      "uses": [
+        { "code": "LD2113B-03", "role": "소파" },
+        { "code": "LD2240B-06", "role": "벤치" },
+        { "code": "LD1906P-53", "role": "방석" },
+        { "code": "LD1906P-43", "role": "볼스터" },
+        { "code": "LD2305B-25", "role": "쿠션" }
+      ]
+    },
+    {
+      "tag": "GARDEN SUNROOM",
+      "title": "정원 속 선룸",
+      "image": "/looks/2026-w48-living/garden-sunroom.jpg",
+      "alt": "유리벽 너머로 정원이 보이는 선룸. 포레스트 벨벳 소파와 라이트 그레이 암체어, 헤링본 오토만",
+      "uses": [
+        { "code": "LD1906P-53", "role": "소파" },
+        { "code": "LD2113B-03", "role": "암체어" },
+        { "code": "LD2305B-25", "role": "오토만" },
+        { "code": "LD1906P-43", "role": "쿠션" },
+        { "code": "LD2240B-06", "role": "쿠션" }
+      ]
+    }
+  ]
+}

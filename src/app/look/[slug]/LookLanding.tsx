@@ -72,25 +72,11 @@ function Swatch({
   );
 }
 
-function Check({ on, className = "" }: { on: boolean; className?: string }) {
-  return (
-    <span
-      aria-hidden
-      className={`flex h-6 w-6 items-center justify-center rounded-full border text-[13px] font-bold leading-none shadow-sm transition ${
-        on ? "border-[var(--navy)] bg-[var(--navy)] text-white" : "border-[var(--line)] bg-white text-[var(--navy)]"
-      } ${className}`}
-    >
-      {on ? "✓" : "+"}
-    </span>
-  );
-}
-
 export default function LookLanding({ look, fabrics, utmSource, utmCampaign }: Props) {
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [formInView, setFormInView] = useState(false);
   const applyRef = useRef<HTMLElement>(null);
 
-  const byCode = useMemo(() => new Map(fabrics.map((f) => [f.code, f])), [fabrics]);
   const toggle = useCallback((id: string) => {
     setSelected((prev) => {
       const next = new Set(prev);
@@ -116,7 +102,7 @@ export default function LookLanding({ look, fabrics, utmSource, utmCampaign }: P
   return (
     <div className={`${THEME} break-keep bg-[var(--soft)] text-[var(--ink)]`}>
       <div className="mx-auto max-w-xl px-5 pb-32">
-        {/* 1. Swatch book */}
+        {/* 1. Header */}
         <header className="pb-4 pt-10 sm:pt-14">
           <p className="text-[11px] font-semibold tracking-[.28em] text-[var(--navy)]">{look.eyebrow}</p>
           <h1 className="mt-3 text-[34px] font-extrabold leading-[1.2] tracking-[-0.02em] sm:text-[40px]">
@@ -129,87 +115,9 @@ export default function LookLanding({ look, fabrics, utmSource, utmCampaign }: P
           <p className="mt-4 text-[15px] leading-7 text-[var(--navy2)]">{look.lead}</p>
         </header>
 
+        {/* 2. This week's fabrics (top: pick samples here) */}
         {fabrics.length ? (
-          <section aria-label="이번 주 원단" className="rounded-[28px] bg-[var(--paper)] px-5 pb-6 pt-6 shadow-[0_1px_0_rgba(40,38,35,.04)]">
-            <div className="grid grid-cols-2 gap-x-4 gap-y-5">
-              {fabrics.map((fabric, i) => {
-                const wide = i === fabrics.length - 1 && fabrics.length % 2 === 1;
-                return (
-                  <figure key={fabric.id} className={wide ? "col-span-2" : ""}>
-                    <Swatch
-                      fabric={fabric}
-                      aspect={wide ? 2.4 : 1.25}
-                      teeth={wide ? 26 : 12}
-                      sizes={wide ? "(max-width: 640px) 90vw, 520px" : "(max-width: 640px) 45vw, 260px"}
-                      preload={i < 2}
-                    />
-                    <figcaption className="mt-2.5 px-0.5">
-                      <span className="block text-[14px] font-bold leading-snug">{fabric.label}</span>
-                      <span className="block text-[12px] font-semibold tracking-wide text-[var(--muted)]">{fabric.code}</span>
-                    </figcaption>
-                  </figure>
-                );
-              })}
-            </div>
-            <p className="mt-6 text-center text-[13px] text-[var(--navy2)]">아래 공간에서 원단을 눌러 샘플로 담아 보세요</p>
-          </section>
-        ) : null}
-
-        {/* 2. Showroom catalogue */}
-        {look.spaces.map((space, si) => {
-          const uses = space.uses
-            .map((u) => ({ ...u, fabric: byCode.get(u.code) }))
-            .filter((u): u is typeof u & { fabric: LookFabric } => !!u.fabric);
-          return (
-            <article key={space.image} className="pt-14">
-              <p className="inline-flex rounded-full bg-[var(--navy)] px-3 py-1 text-[11px] font-semibold tracking-[.16em] text-white">
-                {String(si + 1).padStart(2, "0")} · {space.tag}
-              </p>
-              <h2 className="mt-3 text-[26px] font-extrabold tracking-[-0.02em]">{space.title}</h2>
-              <div className="relative mt-4 overflow-hidden rounded-[22px] bg-[var(--line)]">
-                <Image
-                  src={space.image}
-                  alt={space.alt}
-                  width={1080}
-                  height={1350}
-                  sizes="(max-width: 640px) 100vw, 536px"
-                  className="h-auto w-full"
-                />
-                <span className="absolute right-3 top-3 rounded-full bg-black/35 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
-                  연출 이미지
-                </span>
-              </div>
-              {uses.length ? (
-                <ul className="mt-4 grid grid-cols-5 gap-2" aria-label={`${space.title}에 쓴 원단`}>
-                  {uses.map(({ fabric, role }) => {
-                    const on = selected.has(fabric.id);
-                    return (
-                      <li key={`${role}-${fabric.id}`}>
-                        <button
-                          type="button"
-                          role="checkbox"
-                          aria-checked={on}
-                          aria-label={`${role}: ${fabric.label} ${fabric.code} 샘플 ${on ? "빼기" : "담기"}`}
-                          onClick={() => toggle(fabric.id)}
-                          className="group relative block w-full text-center"
-                        >
-                          <Swatch fabric={fabric} aspect={1.3} teeth={7} sizes="80px" className={on ? "" : "opacity-95"} />
-                          <Check on={on} className="absolute -right-1 -top-1.5" />
-                          <span className="mt-2 block text-[12px] font-bold leading-tight">{role}</span>
-                          <span className="mt-0.5 block text-[10.5px] leading-tight text-[var(--navy2)]">{fabric.label}</span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : null}
-            </article>
-          );
-        })}
-
-        {/* 3. Fabric details */}
-        {fabrics.length ? (
-          <section className="pt-16" aria-labelledby="look-fabrics-title">
+          <section className="pt-4" aria-labelledby="look-fabrics-title">
             <div className="flex items-end justify-between gap-3">
               <div>
                 <p className="text-[11px] font-semibold tracking-[.28em] text-[var(--navy)]">FABRICS</p>
@@ -226,12 +134,12 @@ export default function LookLanding({ look, fabrics, utmSource, utmCampaign }: P
               </button>
             </div>
             <ul className="mt-4 divide-y divide-[var(--line)] overflow-hidden rounded-[22px] border border-[var(--line)] bg-[var(--paper)]">
-              {fabrics.map((fabric) => {
+              {fabrics.map((fabric, i) => {
                 const on = selected.has(fabric.id);
                 const spec = [fabric.composition, fabric.width].filter(Boolean);
                 return (
                   <li key={fabric.id} className="flex items-center gap-3.5 px-4 py-3.5">
-                    <Swatch fabric={fabric} aspect={1.25} teeth={8} sizes="72px" className="w-[68px] shrink-0" />
+                    <Swatch fabric={fabric} aspect={1.25} teeth={8} sizes="72px" preload={i < 3} className="w-[68px] shrink-0" />
                     <div className="min-w-0 flex-1">
                       <p className="text-[15px] font-bold leading-snug">{fabric.label}</p>
                       <p className="text-[12.5px] font-semibold tracking-wide text-[var(--navy)]">{fabric.code}</p>
@@ -261,6 +169,29 @@ export default function LookLanding({ look, fabrics, utmSource, utmCampaign }: P
             </p>
           </section>
         ) : null}
+
+        {/* 3. Showroom catalogue */}
+        {look.spaces.map((space, si) => (
+            <article key={space.image} className="pt-14">
+              <p className="inline-flex rounded-full bg-[var(--navy)] px-3 py-1 text-[11px] font-semibold tracking-[.16em] text-white">
+                {String(si + 1).padStart(2, "0")} · {space.tag}
+              </p>
+              <h2 className="mt-3 text-[26px] font-extrabold tracking-[-0.02em]">{space.title}</h2>
+              <div className="relative mt-4 overflow-hidden rounded-[22px] bg-[var(--line)]">
+                <Image
+                  src={space.image}
+                  alt={space.alt}
+                  width={1080}
+                  height={1350}
+                  sizes="(max-width: 640px) 100vw, 536px"
+                  className="h-auto w-full"
+                />
+                <span className="absolute right-3 top-3 rounded-full bg-black/35 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
+                  연출 이미지
+                </span>
+              </div>
+            </article>
+        ))}
 
         {/* 4. Sample request */}
         <section ref={applyRef} id="apply" className="scroll-mt-20 pt-16" aria-labelledby="look-apply-title">

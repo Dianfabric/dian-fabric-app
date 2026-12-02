@@ -4,6 +4,10 @@ import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import SampleRequestForm from "@/app/sample/SampleRequestForm";
 import type { Look, LookFabric } from "@/lib/looks";
+import { SAMPLE_MAX_FABRICS, type SampleFabric } from "@/lib/sample-request";
+import type { StockFabric } from "@/lib/stock-fabrics";
+import { pinked } from "./pinked";
+import StockBrowser from "./StockBrowser";
 
 type Props = {
   look: Look;
@@ -16,27 +20,6 @@ type Props = {
 const THEME =
   "[--navy:#1E422E] [--navy2:#5B554D] [--ink:#282623] [--muted:#9A938A] [--line:#E3DDD3] [--soft:#F8F4EC] [--paper:#FFFDF9]";
 
-/** Pinking-shears outline as a clip-path, for a box of the given aspect ratio (width / height). */
-const pinkedCache = new Map<string, string>();
-function pinked(aspect: number, teeth: number) {
-  const key = `${aspect}:${teeth}`;
-  const hit = pinkedCache.get(key);
-  if (hit) return hit;
-  const W = 100;
-  const H = W / aspect;
-  const tx = W / teeth;
-  const ny = Math.max(2, Math.round(H / tx));
-  const ty = H / ny;
-  const d = Math.min(tx, ty) / 2;
-  const pts: [number, number][] = [];
-  for (let i = 0; i < teeth; i++) pts.push([i * tx, d], [i * tx + tx / 2, 0]);
-  for (let i = 0; i < ny; i++) pts.push([W - d, i * ty], [W, i * ty + ty / 2]);
-  for (let i = teeth; i > 0; i--) pts.push([i * tx, H - d], [i * tx - tx / 2, H]);
-  for (let i = ny; i > 0; i--) pts.push([d, i * ty], [0, i * ty - ty / 2]);
-  const poly = `polygon(${pts.map(([x, y]) => `${((x / W) * 100).toFixed(2)}% ${((y / H) * 100).toFixed(2)}%`).join(",")})`;
-  pinkedCache.set(key, poly);
-  return poly;
-}
 
 function Swatch({
   fabric,
@@ -74,19 +57,44 @@ function Swatch({
 
 export default function LookLanding({ look, fabrics, utmSource, utmCampaign }: Props) {
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  // Stock fabrics picked in the browse section, kept so the form can show them (selection itself is `selected`).
+  const [picked, setPicked] = useState<Map<string, SampleFabric>>(() => new Map());
   const [formInView, setFormInView] = useState(false);
   const applyRef = useRef<HTMLElement>(null);
 
+  // One request takes at most SAMPLE_MAX_FABRICS fabrics: adding stops there, removing always works.
   const toggle = useCallback((id: string) => {
     setSelected((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
-      else next.add(id);
+      else if (next.size < SAMPLE_MAX_FABRICS) next.add(id);
       return next;
     });
   }, []);
   const selection = useMemo(() => ({ ids: selected, toggle }), [selected, toggle]);
+  const weekIds = useMemo(() => new Set(fabrics.map((f) => f.id)), [fabrics]);
   const allOn = fabrics.length > 0 && fabrics.every((f) => selected.has(f.id));
+  const full = selected.size >= SAMPLE_MAX_FABRICS;
+
+  const toggleWeek = () =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (allOn) fabrics.forEach((f) => next.delete(f.id));
+      else for (const f of fabrics) if (next.size < SAMPLE_MAX_FABRICS) next.add(f.id);
+      return next;
+    });
+
+  const toggleStock = useCallback(
+    (f: StockFabric) => {
+      setPicked((prev) => (prev.has(f.id) ? prev : new Map(prev).set(f.id, { id: f.id, name: f.name, color_code: f.color_code, image_url: f.image_url })));
+      toggle(f.id);
+    },
+    [toggle],
+  );
+  const pickedFabrics = useMemo(
+    () => Array.from(picked.values()).filter((f) => selected.has(f.id) && !weekIds.has(f.id)),
+    [picked, selected, weekIds],
+  );
 
   // Hide the floating button once the form itself is on screen.
   useEffect(() => {
@@ -127,7 +135,7 @@ export default function LookLanding({ look, fabrics, utmSource, utmCampaign }: P
               </div>
               <button
                 type="button"
-                onClick={() => setSelected(allOn ? new Set() : new Set(fabrics.map((f) => f.id)))}
+                onClick={toggleWeek}
                 className="shrink-0 rounded-full border border-[var(--navy)] px-3.5 py-1.5 text-[13px] font-bold text-[var(--navy)]"
               >
                 {allOn ? "모두 빼기" : "모두 담기"}
@@ -153,8 +161,9 @@ export default function LookLanding({ look, fabrics, utmSource, utmCampaign }: P
                       type="button"
                       aria-pressed={on}
                       aria-label={`${fabric.label} ${fabric.code} 샘플 ${on ? "빼기" : "담기"}`}
+                      disabled={!on && full}
                       onClick={() => toggle(fabric.id)}
-                      className={`shrink-0 rounded-full border px-4 py-2 text-[13px] font-bold transition ${
+                      className={`shrink-0 rounded-full border px-4 py-2 text-[13px] font-bold transition disabled:opacity-40 ${
                         on ? "border-[var(--navy)] bg-[var(--navy)] text-white" : "border-[var(--line)] bg-white text-[var(--navy)]"
                       }`}
                     >
@@ -193,7 +202,10 @@ export default function LookLanding({ look, fabrics, utmSource, utmCampaign }: P
             </article>
         ))}
 
-        {/* 4. Sample request */}
+        {/* 4. Every other stock fabric, each shown on the same sofa */}
+        <StockBrowser selected={selected} onToggle={toggleStock} full={full} max={SAMPLE_MAX_FABRICS} />
+
+        {/* 5. Sample request */}
         <section ref={applyRef} id="apply" className="scroll-mt-20 pt-16" aria-labelledby="look-apply-title">
           <p className="text-[11px] font-semibold tracking-[.28em] text-[var(--navy)]">FABRIC SAMPLE</p>
           <h2 id="look-apply-title" className="mt-2 text-[28px] font-extrabold leading-[1.25] tracking-[-0.02em]">
@@ -214,6 +226,8 @@ export default function LookLanding({ look, fabrics, utmSource, utmCampaign }: P
           <SampleRequestForm
             embedded
             initialFabrics={fabrics}
+            pickedFabrics={pickedFabrics}
+            onBrowseMore={() => document.getElementById("stock")?.scrollIntoView({ behavior: "smooth", block: "start" })}
             selection={selection}
             utmSource={utmSource}
             utmCampaign={utmCampaign}

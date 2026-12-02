@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   SAMPLE_BUSINESS_TYPES,
   SAMPLE_LIMITS,
+  SAMPLE_MAX_FABRICS,
   validateSamplePayload,
   type SampleFabric,
   type SampleRequestPayload,
@@ -17,6 +18,10 @@ type Props = {
   utmCampaign: string;
   /** Landing pages that let people pick fabrics elsewhere on the page pass the selection in (controlled mode). */
   selection?: { ids: ReadonlySet<string>; toggle: (id: string) => void };
+  /** Fabrics added from a browse section (controlled mode only): listed separately, tapping one removes it. */
+  pickedFabrics?: SampleFabric[];
+  /** Shows a "browse more fabrics" link under the fabric cards. */
+  onBrowseMore?: () => void;
   /** Rendered inside another page: no page background, no page header. */
   embedded?: boolean;
 };
@@ -111,7 +116,70 @@ function Field({
   );
 }
 
-export default function SampleRequestForm({ initialFabrics, utmSource, utmCampaign, selection, embedded = false }: Props) {
+/** Milliseconds since `start` (0 when the form has not mounted yet); used by the bot check on submit. */
+const elapsedSince = (start: number) => (start ? Date.now() - start : 0);
+
+/** A fabric card: week fabrics toggle on/off, picked ones (removable) disappear when tapped. */
+function FabricCard({
+  fabric,
+  on,
+  removable,
+  embedded,
+  onToggle,
+}: {
+  fabric: SampleFabric;
+  on: boolean;
+  removable: boolean;
+  embedded: boolean;
+  onToggle: (id: string) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role={removable ? undefined : "checkbox"}
+      aria-checked={removable ? undefined : on}
+      aria-label={removable ? `${fabric.name} #${fabric.color_code} 빼기` : undefined}
+      onClick={() => onToggle(fabric.id)}
+      className={`overflow-hidden rounded-2xl border-2 bg-white text-left transition ${
+        on ? "border-[var(--navy)]" : "border-[var(--line)] opacity-60"
+      }`}
+    >
+      <div className="relative aspect-square bg-[var(--soft)]">
+        {fabric.image_url ? (
+          <Image src={fabric.image_url} alt={`${fabric.name} #${fabric.color_code}`} fill sizes="(max-width: 640px) 50vw, 200px" className="object-cover" />
+        ) : null}
+        {removable ? (
+          <span className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-xs font-bold text-white" aria-hidden>
+            ✕
+          </span>
+        ) : (
+          <span
+            className={`absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full border-2 text-xs font-bold ${
+              on ? "border-[var(--navy)] bg-[var(--navy)] text-white" : "border-white bg-white/80 text-transparent"
+            }`}
+            aria-hidden
+          >
+            ✓
+          </span>
+        )}
+      </div>
+      <div className={embedded ? "px-2.5 py-2" : "px-3 py-2.5"}>
+        <p className={`truncate font-bold text-[var(--navy)] ${embedded ? "text-[13px]" : "text-sm"}`}>{fabric.name}</p>
+        <p className="text-xs text-[var(--navy2)]">#{fabric.color_code}</p>
+      </div>
+    </button>
+  );
+}
+
+export default function SampleRequestForm({
+  initialFabrics,
+  utmSource,
+  utmCampaign,
+  selection,
+  pickedFabrics = [],
+  onBrowseMore,
+  embedded = false,
+}: Props) {
   const [ownSelected, setOwnSelected] = useState<Set<string>>(() => new Set(initialFabrics.map((f) => f.id)));
   const selected: ReadonlySet<string> = selection ? selection.ids : ownSelected;
   const rootRef = useRef<HTMLDivElement>(null);
@@ -171,8 +239,8 @@ export default function SampleRequestForm({ initialFabrics, utmSource, utmCampai
 
     const payload: SampleRequestPayload = {
       ...fields,
-      fabricIds: initialFabrics.filter((f) => selected.has(f.id)).map((f) => f.id),
-      elapsedMs: startedAt.current ? Date.now() - startedAt.current : 0,
+      fabricIds: Array.from(new Set([...initialFabrics, ...pickedFabrics].filter((f) => selected.has(f.id)).map((f) => f.id))),
+      elapsedMs: elapsedSince(startedAt.current),
       utmSource,
       utmCampaign,
     };
@@ -233,7 +301,7 @@ export default function SampleRequestForm({ initialFabrics, utmSource, utmCampai
     );
   }
 
-  const selectedCount = initialFabrics.filter((f) => selected.has(f.id)).length;
+  const selectedCount = new Set([...initialFabrics, ...pickedFabrics].filter((f) => selected.has(f.id)).map((f) => f.id)).size;
   // In controlled mode the selection can change outside this form, so a "pick a fabric" error goes away on its own.
   const fabricsError = selectedCount ? undefined : errors.fabrics;
 
@@ -252,46 +320,37 @@ export default function SampleRequestForm({ initialFabrics, utmSource, utmCampai
         )}
 
         <Section step="1" title="신청 원단">
-          {initialFabrics.length ? (
+          {initialFabrics.length || pickedFabrics.length || onBrowseMore ? (
             <div>
               <p className="mb-3 text-sm text-[var(--navy2)]">
-                선택한 원단 <strong className="text-[var(--navy)]">{selectedCount}</strong>개 · 누르면 선택이 바뀝니다
+                선택한 원단 <strong className="text-[var(--navy)]">{selectedCount}</strong>개 ·{" "}
+                {onBrowseMore ? `한 번에 최대 ${SAMPLE_MAX_FABRICS}개` : "누르면 선택이 바뀝니다"}
               </p>
-              <div className={`grid gap-3 ${embedded ? "grid-cols-3 sm:grid-cols-5" : "grid-cols-2 sm:grid-cols-3"}`}>
-                {initialFabrics.map((fabric) => {
-                  const on = selected.has(fabric.id);
-                  return (
-                    <button
-                      key={fabric.id}
-                      type="button"
-                      role="checkbox"
-                      aria-checked={on}
-                      onClick={() => toggleFabric(fabric.id)}
-                      className={`overflow-hidden rounded-2xl border-2 bg-white text-left transition ${
-                        on ? "border-[var(--navy)]" : "border-[var(--line)] opacity-60"
-                      }`}
-                    >
-                      <div className="relative aspect-square bg-[var(--soft)]">
-                        {fabric.image_url ? (
-                          <Image src={fabric.image_url} alt={`${fabric.name} #${fabric.color_code}`} fill sizes="(max-width: 640px) 50vw, 200px" className="object-cover" />
-                        ) : null}
-                        <span
-                          className={`absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full border-2 text-xs font-bold ${
-                            on ? "border-[var(--navy)] bg-[var(--navy)] text-white" : "border-white bg-white/80 text-transparent"
-                          }`}
-                          aria-hidden
-                        >
-                          ✓
-                        </span>
-                      </div>
-                      <div className={embedded ? "px-2.5 py-2" : "px-3 py-2.5"}>
-                        <p className={`truncate font-bold text-[var(--navy)] ${embedded ? "text-[13px]" : "text-sm"}`}>{fabric.name}</p>
-                        <p className="text-xs text-[var(--navy2)]">#{fabric.color_code}</p>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+              {initialFabrics.length ? (
+                <>
+                  {pickedFabrics.length ? <p className="mb-2 text-xs font-bold text-[var(--muted)]">이번 주 원단</p> : null}
+                  <div className={`grid gap-3 ${embedded ? "grid-cols-3 sm:grid-cols-5" : "grid-cols-2 sm:grid-cols-3"}`}>
+                    {initialFabrics.map((fabric) => (
+                      <FabricCard key={fabric.id} fabric={fabric} on={selected.has(fabric.id)} removable={false} embedded={embedded} onToggle={toggleFabric} />
+                    ))}
+                  </div>
+                </>
+              ) : null}
+              {pickedFabrics.length ? (
+                <>
+                  <p className="mb-2 mt-4 text-xs font-bold text-[var(--muted)]">둘러보기에서 담은 원단</p>
+                  <div className={`grid gap-3 ${embedded ? "grid-cols-3 sm:grid-cols-5" : "grid-cols-2 sm:grid-cols-3"}`}>
+                    {pickedFabrics.map((fabric) => (
+                      <FabricCard key={fabric.id} fabric={fabric} on={selected.has(fabric.id)} removable embedded={embedded} onToggle={toggleFabric} />
+                    ))}
+                  </div>
+                </>
+              ) : null}
+              {onBrowseMore ? (
+                <button type="button" onClick={onBrowseMore} className="mt-3 text-sm font-bold text-[var(--navy)]">
+                  + 재고 원단 더 둘러보기
+                </button>
+              ) : null}
             </div>
           ) : null}
           <Field

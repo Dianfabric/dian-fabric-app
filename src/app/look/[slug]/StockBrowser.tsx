@@ -47,6 +47,8 @@ export default function StockBrowser({ selected, onToggle, full, max, id = "stoc
   const [query, setQuery] = useState("");
   const [shown, setShown] = useState(PAGE);
   const [open, setOpen] = useState<number | null>(null);
+  // what the sheet's big picture shows; kept while the visitor moves between fabrics and between openings
+  const [view, setView] = useState<SheetView>("room");
 
   // Fetch the list only when the section gets close to the screen.
   useEffect(() => {
@@ -208,6 +210,8 @@ export default function StockBrowser({ selected, onToggle, full, max, id = "stoc
           list={list}
           index={open}
           base={base}
+          view={view}
+          onView={setView}
           selected={selected}
           onToggle={onToggle}
           full={full}
@@ -223,10 +227,14 @@ export default function StockBrowser({ selected, onToggle, full, max, id = "stoc
   );
 }
 
+type SheetView = "room" | "fabric";
+
 function StockSheet({
   list,
   index,
   base,
+  view: wanted,
+  onView,
   selected,
   onToggle,
   full,
@@ -237,6 +245,8 @@ function StockSheet({
   list: StockFabric[];
   index: number;
   base: string;
+  view: SheetView;
+  onView: (v: SheetView) => void;
   selected: ReadonlySet<string>;
   onToggle: (fabric: StockFabric) => void;
   full: boolean;
@@ -245,6 +255,8 @@ function StockSheet({
   onClose: () => void;
 }) {
   const fabric = list[index];
+  const photo = fabric.image_url;
+  const view: SheetView = photo ? wanted : "room";
   const on = selected.has(fabric.id);
   const touch = useRef<{ x: number; y: number } | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -269,13 +281,15 @@ function StockSheet({
     return () => window.removeEventListener("keydown", onKey);
   }, [go, onClose]);
 
-  // Warm up the neighbours so swiping feels instant.
+  // Warm up the neighbours (in the picture being looked at) so swiping feels instant.
   useEffect(() => {
     for (const d of [1, -1, 2]) {
       const n = list[(index + d + list.length) % list.length];
-      if (n) new window.Image().src = stockRoomUrl(base, n.code);
+      if (!n) continue;
+      const src = view === "fabric" && n.image_url ? n.image_url : stockRoomUrl(base, n.code);
+      new window.Image().src = src;
     }
-  }, [base, index, list]);
+  }, [base, index, list, view]);
 
   const strip = useMemo(() => {
     const from = Math.max(0, Math.min(index - 3, list.length - 7));
@@ -285,7 +299,7 @@ function StockSheet({
   const blocked = !on && full;
 
   return (
-    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={`${fabric.code} 소파 연출 이미지`}>
+    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={`${fabric.code} 원단 보기`}>
       <style>{`@keyframes stockSheetUp{from{transform:translateY(100%)}to{transform:none}}@keyframes stockFade{from{opacity:0}to{opacity:1}}`}</style>
       <button
         type="button"
@@ -326,18 +340,53 @@ function StockSheet({
             if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.2) go(dx < 0 ? 1 : -1);
           }}
         >
-          <Image
-            key={fabric.code}
-            src={stockRoomUrl(base, fabric.code)}
-            alt={`${fabric.code} 원단을 씌운 소파가 있는 거실 연출 이미지`}
-            fill
-            unoptimized
-            priority
-            sizes="(max-width: 640px) 100vw, 560px"
-            className="object-cover object-[50%_62%] [animation:stockFade_.25s_ease-out]"
-          />
+          {view === "fabric" && photo ? (
+            <Image
+              key={`${fabric.code}-fabric`}
+              src={photo}
+              alt={`${fabric.code} 원단 사진`}
+              fill
+              unoptimized
+              priority
+              sizes="(max-width: 640px) 100vw, 560px"
+              className="object-cover [animation:stockFade_.25s_ease-out]"
+            />
+          ) : (
+            <Image
+              key={`${fabric.code}-room`}
+              src={stockRoomUrl(base, fabric.code)}
+              alt={`${fabric.code} 원단을 씌운 소파가 있는 거실 연출 이미지`}
+              fill
+              unoptimized
+              priority
+              sizes="(max-width: 640px) 100vw, 560px"
+              className="object-cover object-[50%_62%] [animation:stockFade_.25s_ease-out]"
+            />
+          )}
+          {photo ? (
+            <div className="absolute left-3 top-3 flex rounded-full bg-black/40 p-1 backdrop-blur-sm" role="group" aria-label="사진 고르기">
+              {(
+                [
+                  ["room", "공간"],
+                  ["fabric", "원단"],
+                ] as const
+              ).map(([v, label]) => (
+                <button
+                  key={v}
+                  type="button"
+                  aria-pressed={view === v}
+                  onClick={() => onView(v)}
+                  className={`rounded-full px-4 py-1.5 text-[13.5px] font-bold transition ${
+                    view === v ? "bg-white text-[var(--ink)] shadow" : "text-white"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <span className="absolute right-3 top-3 rounded-full bg-black/35 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
-            연출 이미지
+            {view === "fabric" ? "원단 사진" : "연출 이미지"}
           </span>
           {list.length > 1 ? (
             <>
@@ -362,7 +411,15 @@ function StockSheet({
         </div>
 
         <div className="mx-5 mt-4 flex items-center gap-3.5">
-          <PinkedThumb base={base} code={fabric.code} clip={SMALL_CLIP} sizes="60px" className="w-[58px] shrink-0" />
+          <button
+            type="button"
+            onClick={() => onView(view === "fabric" ? "room" : "fabric")}
+            disabled={!photo}
+            aria-label={view === "fabric" ? "공간 사진 보기" : "원단 사진 크게 보기"}
+            className="w-[58px] shrink-0"
+          >
+            <PinkedThumb base={base} code={fabric.code} clip={SMALL_CLIP} sizes="60px" />
+          </button>
           <div className="min-w-0">
             <p className="text-[20px] font-extrabold tracking-wide">{fabric.code}</p>
             <p className="text-[13px] leading-5 text-[var(--navy2)]">{[fabric.composition, fabric.width].filter(Boolean).join(" · ")}</p>
@@ -401,7 +458,7 @@ function StockSheet({
           {on ? "✓ 담았어요" : blocked ? `한 번에 ${max}개까지 담을 수 있어요` : "샘플 담기"}
         </button>
         <p className="mt-2.5 px-5 text-center text-[12px] text-[var(--muted)]">
-          같은 거실에서 소파 원단만 바꿨어요 · 옆으로 넘겨 보세요
+          {view === "fabric" ? "원단 사진이에요 · 옆으로 넘겨 다른 원단도 보세요" : "같은 거실에서 소파 원단만 바꿨어요 · 옆으로 넘겨 보세요"}
         </p>
       </div>
     </div>

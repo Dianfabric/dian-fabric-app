@@ -121,8 +121,9 @@ export default function StockBrowser({ selected, onToggle, full, max, id = "stoc
         />
       </label>
 
-      <div className="-mx-5 mt-3 overflow-x-auto px-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div className="flex w-max gap-1.5 pb-1">
+      {/* all colours wrap onto a few lines so every one is visible at once (no sideways scrolling) */}
+      <div className="mt-3">
+        <div className="flex flex-wrap gap-1.5">
           {[{ key: "all" as const, label: "전체", dot: "" }, ...STOCK_GROUPS].map((g) => {
             const on = group === g.key;
             const n = g.key === "all" ? total : counts.get(g.key);

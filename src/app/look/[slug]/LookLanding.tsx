@@ -7,6 +7,7 @@ import type { Look, LookFabric } from "@/lib/looks";
 import { SAMPLE_MAX_FABRICS, type SampleFabric } from "@/lib/sample-request";
 import type { StockFabric } from "@/lib/stock-fabrics";
 import { pinked } from "./pinked";
+import SpaceViewer from "./SpaceViewer";
 import StockBrowser from "./StockBrowser";
 
 type Props = {
@@ -179,28 +180,8 @@ export default function LookLanding({ look, fabrics, utmSource, utmCampaign }: P
           </section>
         ) : null}
 
-        {/* 3. Showroom catalogue */}
-        {look.spaces.map((space, si) => (
-            <article key={space.image} className="pt-14">
-              <p className="inline-flex rounded-full bg-[var(--navy)] px-3 py-1 text-[11px] font-semibold tracking-[.16em] text-white">
-                {String(si + 1).padStart(2, "0")} · {space.tag}
-              </p>
-              <h2 className="mt-3 text-[26px] font-extrabold tracking-[-0.02em]">{space.title}</h2>
-              <div className="relative mt-4 overflow-hidden rounded-[22px] bg-[var(--line)]">
-                <Image
-                  src={space.image}
-                  alt={space.alt}
-                  width={1080}
-                  height={1350}
-                  sizes="(max-width: 640px) 100vw, 536px"
-                  className="h-auto w-full"
-                />
-                <span className="absolute right-3 top-3 rounded-full bg-black/35 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
-                  연출 이미지
-                </span>
-              </div>
-            </article>
-        ))}
+        {/* 3. Showroom catalogue: one photo frame, buttons switch between the spaces */}
+        <SpaceViewer spaces={look.spaces} />
 
         {/* 4. Every other stock fabric, each shown on the same sofa */}
         <StockBrowser selected={selected} onToggle={toggleStock} full={full} max={SAMPLE_MAX_FABRICS} />

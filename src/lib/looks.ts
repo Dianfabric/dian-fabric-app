@@ -11,6 +11,8 @@ export type LookFabricRef = {
 export type LookSpace = {
   tag: string;
   title: string;
+  /** Few-letter name for the space switch on the landing, e.g. "한강". Falls back to title. */
+  short?: string;
   /** 4:5 photo under public/, e.g. "/looks/2026-w48-living/parisian.jpg". */
   image: string;
   alt: string;

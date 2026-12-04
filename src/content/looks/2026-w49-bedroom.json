@@ -1,0 +1,180 @@
+{
+ "slug": "2026-w49-bedroom",
+ "publishedAt": "2026-11-30",
+ "eyebrow": "BEDROOM EDIT",
+ "title": [
+  "원단 5가지로 꾸민",
+  "침실 5곳"
+ ],
+ "lead": "같은 원단, 다른 분위기. 마음에 드는 원단을 담아 실물 샘플로 받아보세요.",
+ "ogImage": "/looks/2026-w49-bedroom/og.jpg",
+ "fabrics": [
+  {
+   "code": "LD2325B-29",
+   "label": "크림"
+  },
+  {
+   "code": "LD1906P-26",
+   "label": "그레이 벨벳"
+  },
+  {
+   "code": "LD1906P-57",
+   "label": "네이비 벨벳"
+  },
+  {
+   "code": "LD2273P-20",
+   "label": "머스터드"
+  },
+  {
+   "code": "LD2286P-37",
+   "label": "테라코타"
+  }
+ ],
+ "spaces": [
+  {
+   "tag": "PARISIAN APARTMENT",
+   "title": "파리 아파트의 침실",
+   "short": "파리",
+   "image": "/looks/2026-w49-bedroom/parisian.jpg",
+   "alt": "몰딩 벽과 헤링본 바닥의 파리풍 침실. 네이비 벨벳 아치 헤드보드와 크림 벤치, 머스터드 암체어",
+   "uses": [
+    {
+     "code": "LD1906P-57",
+     "role": "헤드보드"
+    },
+    {
+     "code": "LD2325B-29",
+     "role": "벤치"
+    },
+    {
+     "code": "LD2273P-20",
+     "role": "암체어"
+    },
+    {
+     "code": "LD2286P-37",
+     "role": "쿠션"
+    },
+    {
+     "code": "LD1906P-26",
+     "role": "볼스터"
+    }
+   ]
+  },
+  {
+   "tag": "ORGANIC MODERN",
+   "title": "흙빛 오가닉 침실",
+   "short": "오가닉",
+   "image": "/looks/2026-w49-bedroom/organic.jpg",
+   "alt": "석회 벽과 둥근 가구의 오가닉 모던 침실. 테라코타 헤드보드와 크림 벤치, 네이비 벨벳 암체어",
+   "uses": [
+    {
+     "code": "LD2286P-37",
+     "role": "헤드보드"
+    },
+    {
+     "code": "LD2325B-29",
+     "role": "벤치"
+    },
+    {
+     "code": "LD1906P-57",
+     "role": "암체어"
+    },
+    {
+     "code": "LD2273P-20",
+     "role": "쿠션"
+    },
+    {
+     "code": "LD1906P-26",
+     "role": "볼스터"
+    }
+   ]
+  },
+  {
+   "tag": "MODERN HANOK",
+   "title": "한옥 창살 아래 침실",
+   "short": "한옥",
+   "image": "/looks/2026-w49-bedroom/modern-hanok.jpg",
+   "alt": "나무 창살 창이 있는 모던 한옥 침실. 테라코타 헤드보드와 그레이 벨벳 벤치, 크림 라운지 체어",
+   "uses": [
+    {
+     "code": "LD2286P-37",
+     "role": "헤드보드"
+    },
+    {
+     "code": "LD1906P-26",
+     "role": "벤치"
+    },
+    {
+     "code": "LD2325B-29",
+     "role": "라운지체어"
+    },
+    {
+     "code": "LD1906P-57",
+     "role": "쿠션"
+    },
+    {
+     "code": "LD2273P-20",
+     "role": "볼스터"
+    }
+   ]
+  },
+  {
+   "tag": "MID-CENTURY",
+   "title": "미드센추리 침실",
+   "short": "미드센추리",
+   "image": "/looks/2026-w49-bedroom/midcentury.jpg",
+   "alt": "월넛 가구의 미드센추리 침실. 머스터드 채널 헤드보드와 그레이 벨벳 벤치, 테라코타 라운지 체어",
+   "uses": [
+    {
+     "code": "LD2273P-20",
+     "role": "헤드보드"
+    },
+    {
+     "code": "LD1906P-26",
+     "role": "벤치"
+    },
+    {
+     "code": "LD2286P-37",
+     "role": "라운지체어"
+    },
+    {
+     "code": "LD1906P-57",
+     "role": "쿠션"
+    },
+    {
+     "code": "LD2325B-29",
+     "role": "쿠션"
+    }
+   ]
+  },
+  {
+   "tag": "VINTAGE",
+   "title": "빈티지 감성 침실",
+   "short": "빈티지",
+   "image": "/looks/2026-w49-bedroom/vintage.jpg",
+   "alt": "앤티크 가구의 빈티지 침실. 머스터드 스캘럽 헤드보드와 네이비 벨벳 벤치, 그레이 벨벳 암체어",
+   "uses": [
+    {
+     "code": "LD2273P-20",
+     "role": "헤드보드"
+    },
+    {
+     "code": "LD1906P-57",
+     "role": "벤치"
+    },
+    {
+     "code": "LD1906P-26",
+     "role": "암체어"
+    },
+    {
+     "code": "LD2286P-37",
+     "role": "쿠션"
+    },
+    {
+     "code": "LD2325B-29",
+     "role": "쿠션"
+    }
+   ]
+  }
+ ]
+}

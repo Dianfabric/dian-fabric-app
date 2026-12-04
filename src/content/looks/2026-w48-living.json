@@ -4,7 +4,7 @@
   "eyebrow": "LIVING ROOM EDIT",
   "title": ["원단 5가지로 꾸민", "거실 5곳"],
   "lead": "같은 원단, 다른 분위기. 마음에 드는 원단을 담아 실물 샘플로 받아보세요.",
-  "ogImage": "/looks/2026-w48-living/og.jpg",
+  "ogImage": "/looks/2026-w48-living/og-v2.jpg",
   "fabrics": [
     { "code": "LD2113B-03", "label": "라이트 그레이" },
     { "code": "LD2305B-25", "label": "헤링본" },
@@ -17,7 +17,7 @@
       "tag": "SEOUL HIGH-RISE",
       "title": "한강이 보이는 거실",
       "short": "한강",
-      "image": "/looks/2026-w48-living/seoul-highrise.jpg",
+      "image": "/looks/2026-w48-living/seoul-highrise-v2.jpg",
       "alt": "한강이 내다보이는 고층 아파트 거실. 라이트 그레이 소파와 포레스트 벨벳 암체어, 토스트 오토만",
       "uses": [
         { "code": "LD2113B-03", "role": "소파" },
@@ -31,7 +31,7 @@
       "tag": "PARISIAN APARTMENT",
       "title": "파리 아파트의 오후",
       "short": "파리",
-      "image": "/looks/2026-w48-living/parisian.jpg",
+      "image": "/looks/2026-w48-living/parisian-v2.jpg",
       "alt": "몰딩 벽과 대리석 벽난로가 있는 파리풍 거실. 포레스트 벨벳 곡선 소파와 브론즈 벨벳 암체어",
       "uses": [
         { "code": "LD1906P-53", "role": "소파" },
@@ -45,7 +45,7 @@
       "tag": "MID-CENTURY",
       "title": "미드센추리 라운지",
       "short": "미드센추리",
-      "image": "/looks/2026-w48-living/midcentury.jpg",
+      "image": "/looks/2026-w48-living/midcentury-v2.jpg",
       "alt": "월넛 가구와 턴테이블이 있는 미드센추리 거실. 헤링본 소파와 토스트 라운지 체어",
       "uses": [
         { "code": "LD2305B-25", "role": "소파" },
@@ -59,7 +59,7 @@
       "tag": "MODERN HANOK",
       "title": "모던 한옥의 대청마루",
       "short": "한옥",
-      "image": "/looks/2026-w48-living/hanok-modern.jpg",
+      "image": "/looks/2026-w48-living/hanok-modern-v2.jpg",
       "alt": "목구조와 한지 문이 있는 모던 한옥 거실. 라이트 그레이 소파와 포레스트 벨벳 방석",
       "uses": [
         { "code": "LD2113B-03", "role": "소파" },
@@ -73,7 +73,7 @@
       "tag": "GARDEN SUNROOM",
       "title": "정원 속 선룸",
       "short": "선룸",
-      "image": "/looks/2026-w48-living/garden-sunroom.jpg",
+      "image": "/looks/2026-w48-living/garden-sunroom-v2.jpg",
       "alt": "유리벽 너머로 정원이 보이는 선룸. 포레스트 벨벳 소파와 라이트 그레이 암체어, 헤링본 오토만",
       "uses": [
         { "code": "LD1906P-53", "role": "소파" },

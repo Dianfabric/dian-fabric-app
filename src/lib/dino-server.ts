@@ -65,6 +65,9 @@ export const l2 = (v: number[]): number[] => {
   return n > 0 ? v.map((x) => x / n) : v;
 };
 
+/** Load the model ahead of the first query (a cold instance spends most of its first request on this). */
+export async function warmDino(): Promise<void> { await load(); }
+
 async function embedSharp(img: sharp.Sharp): Promise<DinoEmbedding> {
   const { processor, model, RawImage } = await load();
   const { data, info } = await img.removeAlpha().resize(WORK_SIZE, WORK_SIZE, { fit: "cover" }).raw().toBuffer({ resolveWithObject: true });
@@ -80,14 +83,20 @@ async function embedSharp(img: sharp.Sharp): Promise<DinoEmbedding> {
   return { cls: l2(cls), mean: l2(mean) };
 }
 
+/** Size after EXIF rotation: metadata() reports the stored size, and orientations 5-8 (portrait phone photos) swap the axes. */
+async function orientedSize(buf: Buffer): Promise<{ w: number; h: number }> {
+  const m = await sharp(buf).metadata();
+  const swap = (m.orientation ?? 1) >= 5;
+  return { w: (swap ? m.height : m.width) ?? 0, h: (swap ? m.width : m.height) ?? 0 };
+}
+
 /**
  * Compute the requested DINOv2 variants for one image buffer. Always returns `full`;
  * pass `variants` to add gray / crop / tiles. EXIF orientation is honoured.
  */
 export async function embedImage(buf: Buffer, variants: DinoVariant[] = ["full"]): Promise<DinoFeatures> {
   const base = sharp(buf).rotate();
-  const m = await base.metadata();
-  const w = m.width ?? 0, h = m.height ?? 0;
+  const { w, h } = await orientedSize(buf);
   const center = (img: sharp.Sharp, frac: number) => {
     const cw = Math.floor(w * frac), ch = Math.floor(h * frac);
     return img.extract({ left: Math.floor((w - cw) / 2), top: Math.floor((h - ch) / 2), width: cw, height: ch });
@@ -103,22 +112,28 @@ export async function embedImage(buf: Buffer, variants: DinoVariant[] = ["full"]
       out.tiles.push(e.cls);
     }
   }
-  if (variants.includes("scales")) {
-    // centre-square tile of the query, repeated n×n (the seams are tolerable for fabric textures)
-    const side = Math.min(w, h), sq = base.clone().extract({ left: Math.floor((w - side) / 2), top: Math.floor((h - side) / 2), width: side, height: side });
-    const tile = await sq.resize(WORK_SIZE, WORK_SIZE, { fit: "cover" }).removeAlpha().jpeg({ quality: 92 }).toBuffer();
-    out.scales = [];
-    for (const n of [2, 3]) {
-      const comps = [];
-      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) comps.push({ input: tile, left: x * WORK_SIZE, top: y * WORK_SIZE });
-      const mosaic = await sharp({ create: { width: WORK_SIZE * n, height: WORK_SIZE * n, channels: 3, background: "black" } }).composite(comps).jpeg({ quality: 92 }).toBuffer();
-      const mFull = await embedSharp(sharp(mosaic));
-      const c = Math.floor(WORK_SIZE * n / 4);
-      const mCrop = await embedSharp(sharp(mosaic).extract({ left: c, top: c, width: WORK_SIZE * n - 2 * c, height: WORK_SIZE * n - 2 * c }));
-      out.scales.push({ scale: 1 / n, full: mFull, crop: mCrop });
-    }
-  }
+  if (variants.includes("scales")) out.scales = await embedScales(buf);
   return out;
+}
+
+/** The 2×2 / 3×3 mosaic embeddings alone, so the client can fetch them after showing the first results. */
+export async function embedScales(buf: Buffer): Promise<NonNullable<DinoFeatures["scales"]>> {
+  const base = sharp(buf).rotate();
+  const { w, h } = await orientedSize(buf);
+  // centre-square tile of the query, repeated n×n (the seams are tolerable for fabric textures)
+  const side = Math.min(w, h), sq = base.clone().extract({ left: Math.floor((w - side) / 2), top: Math.floor((h - side) / 2), width: side, height: side });
+  const tile = await sq.resize(WORK_SIZE, WORK_SIZE, { fit: "cover" }).removeAlpha().jpeg({ quality: 92 }).toBuffer();
+  const scales: NonNullable<DinoFeatures["scales"]> = [];
+  for (const n of [2, 3]) {
+    const comps = [];
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) comps.push({ input: tile, left: x * WORK_SIZE, top: y * WORK_SIZE });
+    const mosaic = await sharp({ create: { width: WORK_SIZE * n, height: WORK_SIZE * n, channels: 3, background: "black" } }).composite(comps).jpeg({ quality: 92 }).toBuffer();
+    const mFull = await embedSharp(sharp(mosaic));
+    const c = Math.floor(WORK_SIZE * n / 4);
+    const mCrop = await embedSharp(sharp(mosaic).extract({ left: c, top: c, width: WORK_SIZE * n - 2 * c, height: WORK_SIZE * n - 2 * c }));
+    scales.push({ scale: 1 / n, full: mFull, crop: mCrop });
+  }
+  return scales;
 }
 
 export const cosine = (a: number[], b: number[]): number => {

@@ -32,6 +32,12 @@ const BONUS = { pattern: 0.05, colorName: 0.02 };
 const PENALTY = { solidForPatterned: 0.08, patternMismatch: 0.03 };
 const DEFAULT_CANDIDATES = 500;
 /**
+ * Similarity from a 2×2 / 3×3 mosaic must beat the plain photo by this much. Without it the tile seams pulled
+ * geometric patterns to the top for plain fabrics (golden set 2026-12-29: mosaics cost 5 points of R@15; the margin
+ * wins them back while simulated 35 % close-ups keep R@15 85 % vs 87.5 % without the margin, 72.5 % without mosaics).
+ */
+const MOSAIC_MARGIN = 0.06;
+/**
  * Colour policy (user requirement 2026-09-17: "colour must match"). "strict" (default) raises the colour weight and
  * demotes every candidate whose LAB colour similarity is below `gateMin` by `gatePenalty` — a demotion, not a filter,
  * so a badly lit phone photo still gets results. "normal" keeps the experiment weights. Override per request with
@@ -102,11 +108,18 @@ export async function POST(request: NextRequest) {
     const firstError = lists.find((r) => r.error)?.error;
     if (lists.every((r) => r.error)) return NextResponse.json({ error: "후보 검색 실패: " + firstError!.message }, { status: 500 });
     const merged = new Map<string, Candidate>();
-    for (const r of lists) for (const c of (r.data || []) as Candidate[]) {
-      if (hidden.has(c.id)) continue;
-      const prev = merged.get(c.id);
-      if (!prev) merged.set(c.id, { ...c }); else { prev.s_cls = Math.max(prev.s_cls ?? 0, c.s_cls ?? 0); prev.s_crop = Math.max(prev.s_crop ?? 0, c.s_crop ?? 0); }
-    }
+    // lists: [plain, mosaics…, (colour channel) plain, mosaics…, neighbours at the plain scale…]
+    const isMosaic = (i: number) => { const k = i < queries.length ? i : i - queries.length; return k > 0 && k < queries.length; };
+    lists.forEach((r, i) => {
+      const margin = isMosaic(i) ? MOSAIC_MARGIN : 0;
+      for (const c of (r.data || []) as Candidate[]) {
+        if (hidden.has(c.id)) continue;
+        const sCls = (c.s_cls ?? 0) - margin, sCrop = (c.s_crop ?? 0) - margin;
+        const prev = merged.get(c.id);
+        if (!prev) merged.set(c.id, { ...c, s_cls: sCls, s_crop: sCrop });
+        else { prev.s_cls = Math.max(prev.s_cls, sCls); prev.s_crop = Math.max(prev.s_crop, sCrop); }
+      }
+    });
     const cands = [...merged.values()];
 
     // 2. soft scoring
@@ -161,6 +174,8 @@ export async function POST(request: NextRequest) {
       results = scored.sort((a, b) => b.similarity - a.similarity).slice(0, matchCount);
     }
 
+    // the colour signature is a third of the payload and the page does not use it (scripts/exp asks for it with debug)
+    if (!body.debug) results = results.map((r) => ({ ...r, color_sig: undefined }));
     return NextResponse.json({ results, total: scored.length, mode, colorMode, userColor: userColor?.name ?? null, weights: w, gated: scored.filter((s) => s.color_gated).length, ms: Date.now() - t0 });
   } catch (e) {
     console.error("search-v4 error", e);

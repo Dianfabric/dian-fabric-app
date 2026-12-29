@@ -74,7 +74,8 @@ export function signature(pxIn: number[][], k = 4, whiteBalance = true): LabClus
 export async function imageSignature(buf: Buffer): Promise<ColorSignature> {
   const img = sharp(buf).rotate();
   const m = await img.metadata();
-  const w = m.width ?? 0, h = m.height ?? 0;
+  const swap = (m.orientation ?? 1) >= 5; // metadata() ignores EXIF rotation; portrait phone photos swap the axes
+  const w = (swap ? m.height : m.width) ?? 0, h = (swap ? m.width : m.height) ?? 0;
   const cw = Math.floor(w * 0.6), ch = Math.floor(h * 0.6);
   const { data } = await img
     .extract({ left: Math.floor((w - cw) / 2), top: Math.floor((h - ch) / 2), width: cw, height: ch })
@@ -132,13 +133,27 @@ export function signatureSimilarity(q: LabCluster[] | null | undefined, f: LabCl
 export const signatureChroma = (s: LabCluster[] | null | undefined): number =>
   !s?.length ? 0 : s.reduce((t, c) => t + Math.hypot(c.lab[1], c.lab[2]) * c.pct, 0) / s.reduce((t, c) => t + c.pct, 0);
 
+/** pct-weighted mean a/b of a signature. */
+function meanAB(s: LabCluster[]): [number, number] {
+  let a = 0, b = 0, t = 0;
+  for (const c of s) { a += c.lab[1] * c.pct; b += c.lab[2] * c.pct; t += c.pct; }
+  return t > 0 ? [a / t, b / t] : [0, 0];
+}
+/** a/b distance a phone camera's cast can plausibly explain: full trust up to CAST_OK, none from CAST_MAX. */
+const CAST_OK = 6, CAST_MAX = 18;
+
 /**
- * Query-adaptive colour comparison for phone photos. A near-neutral query (chroma < 10: ivory, grey, pale blue…)
- * is dominated by the camera's white-balance cast, so it is compared white-balanced against the catalogue's
- * white-balanced signature; a clearly coloured query is compared raw (grey-world would bleach it).
- * Measured on real photos 2026-09-17: CITRON-01 ivory shot bluish → raw 0.04, this rule 0.85.
+ * Query-adaptive colour comparison for phone photos. A clearly coloured query is compared raw (grey-world would
+ * bleach it). A near-neutral query (chroma < 10: ivory, grey, pale blue…) is dominated by the camera's cast, so the
+ * white-balanced comparison also counts — but only as far as a cast can explain the raw difference: grey-world turns
+ * every plain red / green / blue fabric grey, and without this limit they all matched a grey-beige photo.
+ * Measured 2026-12-29 (golden set, 75 queries, together with the mosaic margin in search-v4): R@15 52.2 → 60.6 %.
  */
 export function photoColorSimilarity(q: ColorSignature | null | undefined, f: ColorSignature | null | undefined): number {
-  if (!q || !f) return 0;
-  return signatureChroma(q.raw) < 10 ? signatureSimilarity(q.wb, f.wb) : signatureSimilarity(q.raw, f.raw);
+  if (!q?.raw?.length || !f?.raw?.length) return 0;
+  const raw = signatureSimilarity(q.raw, f.raw);
+  if (signatureChroma(q.raw) >= 10) return raw;
+  const [qa, qb] = meanAB(q.raw), [fa, fb] = meanAB(f.raw);
+  const trust = Math.max(0, Math.min(1, (CAST_MAX - Math.hypot(qa - fa, qb - fb)) / (CAST_MAX - CAST_OK)));
+  return Math.max(raw, trust * signatureSimilarity(q.wb, f.wb));
 }

@@ -42,6 +42,11 @@ export default function AccountPage() {
     });
   }, [supabase.auth]);
 
+  async function signOut() {
+    await supabase.auth.signOut();
+    window.location.href = "/login";
+  }
+
   return (
     <div className="px-4 py-16">
       <div className="mx-auto max-w-2xl rounded-3xl border border-[var(--line)] bg-white p-6 shadow-sm sm:p-8">
@@ -71,6 +76,12 @@ export default function AccountPage() {
               정보 수정
             </Link>
           </div>
+        ) : null}
+        {/* 휴대폰 메뉴에는 로그아웃 자리가 없어 여기에 둔다 */}
+        {!loading && (customer || !error) ? (
+          <button type="button" onClick={signOut} className="mt-5 text-sm font-semibold text-[var(--navy2)] underline sm:hidden">
+            로그아웃
+          </button>
         ) : null}
       </div>
     </div>

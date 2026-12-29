@@ -6,6 +6,7 @@ import SearchComparisonView, { type GeminiInfo } from "@/components/SearchCompar
 import QuickViewPanel from "@/components/QuickViewPanel";
 import type { Fabric, SearchResult } from "@/lib/types";
 import { COLOR_NAMES } from "@/lib/color-names";
+import { shrinkImage } from "@/lib/shrink-image";
 
 const FETCH_COUNT = 50;   // 텍스트 검색용
 const IMAGE_FETCH_COUNT = 100; // 이미지 검색: 후보 100개 → Gemini 랭킹
@@ -14,11 +15,12 @@ const CACHE_KEY = "dian-search-cache";
 // 브라우저 모델 다운로드 없음. 비상시 NEXT_PUBLIC_SEARCH_V4=0 으로 끄면 기존 브라우저 q8 경로로 되돌아간다.
 const USE_V4 = process.env.NEXT_PUBLIC_SEARCH_V4 !== "0";
 const V4_RERANK_TOP = 20;
+const ANALYZE_WAIT_MS = 12000; // 정밀 정렬 단계에서 사진 분석을 기다리는 최대 시간
 
 type V4Features = {
-  full: { cls: number[]; mean: number[] };
-  crop?: { cls: number[]; mean: number[] };
-  scales?: { scale: number; full: { cls: number[]; mean: number[] }; crop: { cls: number[]; mean: number[] } }[]; // 2x2 / 3x3 mosaics for zoom invariance
+  full: { cls: number[] };
+  crop?: { mean: number[] };
+  scales?: { scale: number; full: { cls: number[] }; crop: { mean: number[] } }[]; // 2x2 / 3x3 mosaics for zoom invariance
   color?: { wb: { lab: number[]; pct: number }[]; raw: { lab: number[]; pct: number }[] };
 };
 
@@ -31,9 +33,13 @@ interface SearchGroup {
   activeIndex: number;            // 현재 가운데 표시 중인 인덱스
   geminiInfo?: GeminiInfo;        // 좌측 AI 분석 박스용
   // v4: 색상 칩으로 재검색할 때 필요한 컨텍스트
-  v4?: { features: V4Features; queryBase64: string; hints: { patternDetail?: string; fabricType?: string; colorNames?: { name: string; pct: number }[] } };
+  v4?: { features: V4Features; queryBase64: string; hints: { patternDetail?: string; fabricType?: string; colorNames?: { name: string; pct: number }[] }; aiDown?: boolean };
   userColor?: string | null;      // 사용자가 고른 색상 (null = 사진 색 사용)
   colorBusy?: boolean;
+  refining?: boolean;             // 첫 결과를 보여준 뒤 뒤에서 순서를 다듬는 중
+  touched?: boolean;              // 사용자가 결과를 보기 시작함 → 순서를 자동으로 바꾸지 않는다
+  pending?: SearchResult[];       // 다듬은 순서 (사용자가 누르면 적용)
+  dismissed?: string[];           // 사용자가 뺀 원단은 새 순서에도 넣지 않는다
   loading: boolean;
   error?: string;
 }
@@ -45,7 +51,7 @@ function loadCachedGroups(): SearchGroup[] {
     // 이전 캐시(visible/waitlist) 호환 처리
     const groups = JSON.parse(cached) as Array<SearchGroup & { visible?: SearchResult[]; waitlist?: SearchResult[] }>;
     return groups.map(g => {
-      if (Array.isArray(g.results)) return { ...g, loading: false } as SearchGroup;
+      if (Array.isArray(g.results)) return { ...g, loading: false, refining: false, colorBusy: false } as SearchGroup;
       const merged = [...(g.visible || []), ...(g.waitlist || [])];
       return { ...g, results: merged, activeIndex: 0, loading: false } as SearchGroup;
     });
@@ -58,6 +64,12 @@ export default function SearchPage() {
     return [];
   });
   const isInitial = useRef(true);
+  // 그룹별 검색 번호: 색상을 바꿔 다시 찾으면 앞선 검색의 늦은 결과를 버린다
+  const searchRev = useRef(new Map<string, number>());
+  const scalesByGroup = useRef(new Map<string, Promise<V4Features["scales"]>>());
+
+  // 검색 페이지가 열리면 서버 모델을 미리 깨운다 (콜드스타트 대기 단축)
+  useEffect(() => { if (USE_V4) fetch("/api/embed").catch(() => {}); }, []);
 
   // 검색 결과 변경 시 sessionStorage에 저장
   useEffect(() => {
@@ -121,7 +133,7 @@ export default function SearchPage() {
         else if (idx === g.activeIndex) newActive = Math.min(g.activeIndex, newResults.length - 1);
         if (newActive < 0) newActive = 0;
 
-        return { ...g, results: newResults, activeIndex: newActive };
+        return { ...g, results: newResults, activeIndex: newActive, touched: true, dismissed: [...(g.dismissed || []), fabricId] };
       })
     );
   }, []);
@@ -129,8 +141,36 @@ export default function SearchPage() {
   // 활성 인덱스 변경 (카드 클릭 / 화살표 키)
   const setActiveIndex = useCallback((groupId: string, idx: number) => {
     setSearchGroups((prev) =>
-      prev.map((g) => (g.id === groupId ? { ...g, activeIndex: idx } : g))
+      prev.map((g) => (g.id === groupId ? { ...g, activeIndex: idx, touched: true } : g))
     );
+  }, []);
+
+  const markTouched = useCallback((groupId: string) => {
+    setSearchGroups((prev) => prev.some((g) => g.id === groupId && !g.touched)
+      ? prev.map((g) => (g.id === groupId ? { ...g, touched: true } : g)) : prev);
+  }, []);
+
+  // 다듬은 순서 적용: 1위부터 보여준다
+  const applyPending = useCallback((groupId: string) => {
+    setSearchGroups((prev) => prev.map((g) => (g.id === groupId && g.pending
+      ? { ...g, results: g.pending.filter((r) => !g.dismissed?.includes(r.id)), pending: undefined, activeIndex: 0 } : g)));
+  }, []);
+
+  // 뒤에서 끝난 정밀 정렬을 반영한다. 보고 있던 원단은 화면에 그대로 두고 목록 순서만 바꾸며,
+  // 사용자가 이미 결과를 넘겨 보고 있으면 목록도 건드리지 않고 버튼으로 알린다.
+  const finishRefine = useCallback((groupId: string, refined: SearchResult[] | null, extra: Partial<SearchGroup> = {}) => {
+    setSearchGroups((prev) => prev.map((g) => {
+      if (g.id !== groupId) return g;
+      const next = { ...g, ...extra, refining: false };
+      if (!refined?.length) return next;
+      const list = refined.filter((r) => !g.dismissed?.includes(r.id));
+      const viewing = g.results[g.activeIndex];
+      const changed = list.slice(0, V4_RERANK_TOP).some((r, i) => r.id !== g.results[i]?.id);
+      if (!changed) return next;
+      const at = viewing ? list.findIndex((r) => r.id === viewing.id) : 0;
+      if (g.touched || at < 0) return { ...next, pending: list };
+      return { ...next, results: list, activeIndex: at, pending: at === 0 ? undefined : list };
+    }));
   }, []);
 
   // 🎨 퀵뷰 버튼 클릭 시 — 현재 활성 카드의 퀵뷰 열기
@@ -203,14 +243,25 @@ export default function SearchPage() {
 
   // ── v4: 서버 임베딩 → 소프트 스코어 검색 → Gemini 개별 이미지 재랭킹 ──
   const embedOnServer = async (file: File): Promise<V4Features> => {
-    setStatusMessage("서버에서 임베딩 생성 중...");
+    setStatusMessage("사진의 색과 질감을 읽는 중...");
     const form = new FormData();
     form.append("image", file);
-    form.append("variants", "full,crop,scales");
+    form.append("variants", "full,crop");
     const res = await fetch("/api/embed", { method: "POST", body: form });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "임베딩 생성 실패");
-    return { full: data.full, crop: data.crop, scales: data.scales, color: data.color };
+    return { full: { cls: data.full.cls }, crop: data.crop && { mean: data.crop.mean }, color: data.color };
+  };
+
+  // 확대 촬영 보정용 임베딩 (2단계). 실패하면 첫 결과를 그대로 쓴다.
+  const embedScalesOnServer = async (file: File): Promise<V4Features["scales"]> => {
+    try {
+      const form = new FormData();
+      form.append("image", file);
+      form.append("variants", "scales");
+      const res = await fetch("/api/embed", { method: "POST", body: form });
+      return res.ok ? (await res.json()).scales : undefined;
+    } catch { return undefined; }
   };
 
   const searchV4 = async (
@@ -250,18 +301,29 @@ export default function SearchPage() {
     }
   };
 
-  // v4: 사용자가 색상 칩을 고르면 그 그룹만 그 색상으로 재검색 (검색 → 재랭킹)
-  const changeGroupColor = useCallback(async (groupId: string, color: string | null) => {
-    let ctx: SearchGroup["v4"] | undefined;
-    setSearchGroups((prev) => prev.map((g) => { if (g.id === groupId) { ctx = g.v4; return { ...g, userColor: color, colorBusy: true }; } return g; }));
+  // v4: 사용자가 색상 칩을 고르면 그 그룹만 그 색상으로 재검색 → 결과를 먼저 보여주고 재랭킹은 뒤에서
+  const changeGroupColor = useCallback(async (group: SearchGroup, color: string | null) => {
+    const ctx = group.v4;
     if (!ctx) return;
+    const groupId = group.id;
+    const rev = (searchRev.current.get(groupId) ?? 0) + 1;
+    searchRev.current.set(groupId, rev);
+    const isCurrent = () => searchRev.current.get(groupId) === rev;
+    setSearchGroups((prev) => prev.map((g) => (g.id === groupId ? { ...g, userColor: color, colorBusy: true, refining: false, pending: undefined } : g)));
     try {
-      const { results } = await searchV4(ctx.features, { ...ctx.hints, userColor: color }, IMAGE_FETCH_COUNT);
-      const finalResults = results.length > 5 ? await rankV4(ctx.queryBase64, results) : results;
-      setSearchGroups((prev) => prev.map((g) => (g.id === groupId ? { ...g, results: finalResults, activeIndex: 0, colorBusy: false } : g)));
+      const scales = ctx.features.scales ?? await scalesByGroup.current.get(groupId);
+      const features = { ...ctx.features, scales };
+      const { results } = await searchV4(features, { ...ctx.hints, userColor: color }, IMAGE_FETCH_COUNT);
+      if (!isCurrent()) return;
+      const rerank = !ctx.aiDown && results.length > 5;
+      setSearchGroups((prev) => prev.map((g) => (g.id === groupId
+        ? { ...g, results: results.filter((r) => !g.dismissed?.includes(r.id)), v4: { ...ctx, features }, activeIndex: 0, touched: false, colorBusy: false, refining: rerank } : g)));
+      if (!rerank) return;
+      const ranked = await rankV4(ctx.queryBase64, results);
+      if (isCurrent()) finishRefine(groupId, ranked);
     } catch (e) {
       console.warn("colour re-search failed", e);
-      setSearchGroups((prev) => prev.map((g) => (g.id === groupId ? { ...g, colorBusy: false } : g)));
+      if (isCurrent()) setSearchGroups((prev) => prev.map((g) => (g.id === groupId ? { ...g, colorBusy: false } : g)));
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -275,7 +337,7 @@ export default function SearchPage() {
     confidence: number;
   };
 
-  const analyzeWithGemini = async (file: File): Promise<GeminiFabric[]> => {
+  const analyzeWithGemini = async (file: File, onUnavailable?: () => void): Promise<GeminiFabric[]> => {
     try {
       const formData = new FormData();
       formData.append("image", file);
@@ -283,7 +345,12 @@ export default function SearchPage() {
         method: "POST",
         body: formData,
       });
-      if (!res.ok) return [];
+      if (!res.ok) {
+        // 결제·키 문제면 재랭킹도 반드시 실패하므로 부르지 않는다
+        const err = await res.json().catch(() => null);
+        if (err?.code === "AI_UNAVAILABLE" && (err.reason === "billing" || err.reason === "auth")) onUnavailable?.();
+        return [];
+      }
       const data = await res.json();
       if (data.fabrics && Array.isArray(data.fabrics)) {
         return data.fabrics.map((f: { location?: string; fabric_type?: string; pattern_detail?: string | null; colors?: { color: string; pct: number }[]; confidence?: number }) => ({
@@ -358,28 +425,89 @@ export default function SearchPage() {
     }
   };
 
-  const handleImageSearch = useCallback(async (file: File, groupIds: string[]) => {
+  // v4 검색: ① 임베딩 → 벡터 검색 결과를 바로 표시 ② 사진 분석·확대 보정·AI 재랭킹은 뒤에서 반영
+  // 첫 결과를 표시했으면 true. false면 기존(브라우저 모델) 경로로 넘어간다.
+  const searchProgressive = async (file: File, groupId: string): Promise<boolean> => {
+    let aiDown = false;
+    const analysis = analyzeWithGemini(file, () => { aiDown = true; });
+    let features: V4Features, first: SearchResult[];
     try {
-      setStatusMessage("AI 분석 + 임베딩 처리 중...");
+      features = await embedOnServer(file);
+      setStatusMessage("비슷한 원단을 찾는 중...");
+      first = (await searchV4(features, {}, IMAGE_FETCH_COUNT)).results;
+    } catch (e) {
+      console.warn("v4 search failed, falling back to the browser model", e);
+      return false;
+    }
+    const queryBase64 = await fileToBase64(file);
+    searchRev.current.set(groupId, 1);
+    const isCurrent = () => searchRev.current.get(groupId) === 1;
+    const scalesPromise = embedScalesOnServer(file);
+    scalesByGroup.current.set(groupId, scalesPromise);
+    setSearchGroups((prev) => prev.map((g) => (g.id === groupId ? {
+      ...g, label: "사진과 비슷한 원단", results: first, activeIndex: 0, loading: false, refining: true,
+      v4: { features, queryBase64, hints: {} }, userColor: null,
+    } : g)));
+    setStatusMessage("");
 
-      // v4: 서버 임베딩과 Gemini 분석을 병렬로. 서버 임베딩이 실패하면(콜드스타트 타임아웃 등) 기존 브라우저 경로로 자동 폴백.
-      const [v4Features, geminiFabrics, queryBase64] = await Promise.all([
-        USE_V4
-          ? embedOnServer(file).catch((e: unknown) => { console.warn("v4 embed failed, falling back to browser model", e); return null; })
-          : Promise.resolve<V4Features | null>(null),
+    // ② 뒤에서 다듬기 — 어느 단계가 실패해도 첫 결과는 그대로 남는다
+    try {
+      const [scales, fabrics] = await Promise.all([
+        scalesPromise,
+        Promise.race([analysis, new Promise<GeminiFabric[]>((r) => setTimeout(() => r([]), ANALYZE_WAIT_MS))]),
+      ]);
+      const full = { ...features, scales };
+      const refineOne = async (fab: GeminiFabric | undefined) => {
+        const useFilter = !!fab && fab.confidence >= 60;
+        const hints = {
+          patternDetail: useFilter ? fab.patternDetail || undefined : undefined,
+          fabricType: useFilter ? fab.fabricType : undefined,
+          colorNames: fab?.colors.length ? fab.colors.map((c) => ({ name: c.color, pct: c.pct })) : undefined,
+        };
+        const extra: Partial<SearchGroup> = { v4: { features: full, queryBase64, hints, aiDown } };
+        if (fab) {
+          extra.label = [fab.location, fab.patternDetail || fab.fabricType, fab.colors[0]?.color].filter(Boolean).join(" · ");
+          extra.geminiInfo = { location: fab.location, patternDetail: fab.patternDetail, fabricType: fab.fabricType, colors: fab.colors, confidence: fab.confidence };
+        }
+        const { results } = await searchV4(full, hints, IMAGE_FETCH_COUNT);
+        return { results: aiDown || results.length <= 5 ? results : await rankV4(queryBase64, results), extra };
+      };
+      const main = await refineOne(fabrics[0]);
+      if (isCurrent()) finishRefine(groupId, main.results, main.extra);
+      // 사진에 원단이 여러 개면 나머지는 아래에 따로 추가
+      for (const fab of fabrics.slice(1)) {
+        const r = await refineOne(fab);
+        setSearchGroups((prev) => {
+          const at = prev.findIndex((g) => g.id === groupId);
+          if (at < 0) return prev;
+          const group: SearchGroup = { ...prev[at], geminiInfo: undefined, ...r.extra, id: `${groupId}-${fab.location}-${Math.random().toString(36).slice(2)}`, label: r.extra.label || prev[at].label, results: r.results, activeIndex: 0, pending: undefined, dismissed: undefined, touched: false, refining: false, userColor: null };
+          return [...prev.slice(0, at + 1), group, ...prev.slice(at + 1)];
+        });
+      }
+    } catch (e) {
+      console.warn("refine step failed, keeping the first results", e);
+      if (isCurrent()) finishRefine(groupId, null);
+    }
+    return true;
+  };
+
+  const handleImageSearch = useCallback(async (original: File, groupIds: string[]) => {
+    const file = await shrinkImage(original);
+    try {
+      if (USE_V4 && await searchProgressive(file, groupIds[0])) return;
+
+      // ── 비상 경로: 서버 임베딩/검색이 안 될 때 브라우저 모델로 검색 ──
+      setStatusMessage("사진을 분석하는 중...");
+      const [geminiFabrics, queryBase64, embedding, imageColors] = await Promise.all([
         analyzeWithGemini(file),
         fileToBase64(file),
+        import("@/lib/dino-client").then(({ getDinoEmbedding }) =>
+          getDinoEmbedding(file, (status) => {
+            if (status.status === "loading") setStatusMessage(status.message);
+          })
+        ),
+        import("@/lib/extract-rgb").then(({ extractImageColors }) => extractImageColors(file)).catch(() => undefined),
       ]);
-      const [embedding, imageColors] = v4Features
-        ? [[] as number[], undefined]
-        : await Promise.all([
-            import("@/lib/dino-client").then(({ getDinoEmbedding }) =>
-              getDinoEmbedding(file, (status) => {
-                if (status.status === "loading") setStatusMessage(status.message);
-              })
-            ),
-            import("@/lib/extract-rgb").then(({ extractImageColors }) => extractImageColors(file)).catch(() => undefined),
-          ]);
 
       // Gemini가 여러 원단을 감지한 경우 → 각각 별도 검색 그룹 생성
       // Gemini 실패 시 RGB 색상만으로도 검색 (fallback)
@@ -403,8 +531,8 @@ export default function SearchPage() {
         else if (fab.fabricType) detectedParts.push(fab.fabricType);
         if (fab.colors.length > 0) detectedParts.push(fab.colors[0].color);
         const label = geminiOk
-          ? `${detectedParts.join(" · ")} (${fab.confidence}%)`
-          : "RGB 색상 기반 검색";
+          ? detectedParts.join(" · ")
+          : "사진과 비슷한 원단";
 
         // STEP 1: DINOv2+RGB로 100개 후보 추출
         setStatusMessage(`${fab.location} 원단 후보 추출 중... (${i + 1}/${fabricsToSearch.length})`);
@@ -414,42 +542,13 @@ export default function SearchPage() {
           ? fab.colors.map(c => ({ name: c.color, pct: c.pct }))
           : undefined;
 
-        const v4Hints = {
-          patternDetail: useFilter ? fab.patternDetail || undefined : undefined,
-          fabricType: useFilter ? fab.fabricType : undefined,
-          colorNames: geminiColorNames,
-        };
-        let finalResults: SearchResult[] | null = null;
-        if (v4Features) {
-          // v4: 하드필터 없음 — Gemini 패턴/색상명은 보너스 점수로만 전달
-          try {
-            const { results: v4Results } = await searchV4(v4Features, v4Hints, IMAGE_FETCH_COUNT);
-            if (v4Results.length > 5) {
-              setStatusMessage(`${fab.location} AI 최종 비교 중... (${i + 1}/${fabricsToSearch.length})`);
-              finalResults = await rankV4(queryBase64, v4Results);
-            } else {
-              finalResults = v4Results;
-            }
-          } catch (e) {
-            console.warn("v4 search failed, falling back to the legacy path", e);
-          }
-        }
-        if (!finalResults) {
-          // legacy path (also the safety net when the v4 search API fails): browser DINOv2 + RGB
-          let legacyEmbedding = embedding, legacyColors = imageColors;
-          if (v4Features) {
-            setStatusMessage("서버 검색 실패 — 브라우저 모델로 재시도 중...");
-            [legacyEmbedding, legacyColors] = await Promise.all([
-              import("@/lib/dino-client").then(({ getDinoEmbedding }) => getDinoEmbedding(file, (status) => { if (status.status === "loading") setStatusMessage(status.message); })),
-              import("@/lib/extract-rgb").then(({ extractImageColors }) => extractImageColors(file)).catch(() => undefined),
-            ]);
-          }
+        let finalResults: SearchResult[];
           const { results: dinoResults } = await searchWithDinoEmbedding(
-            legacyEmbedding,
+            embedding,
             useFilter ? fab.fabricType : undefined,       // Gemini → 패턴만
             useFilter ? fab.patternDetail || undefined : undefined,
             undefined,                                     // 색상은 RGB가 담당
-            legacyColors,                                  // RGB 클러스터로 색상 필터+정렬
+            imageColors,                                   // RGB 클러스터로 색상 필터+정렬
             IMAGE_FETCH_COUNT, // 100개
             geminiColorNames,                              // Gemini 색상명 비율 매칭
           );
@@ -461,7 +560,6 @@ export default function SearchPage() {
           } else {
             finalResults = dinoResults;
           }
-        }
 
         newGroups.push({
           id: `img-${Date.now()}-${i}-${Math.random().toString(36).slice(2)}`,
@@ -477,8 +575,6 @@ export default function SearchPage() {
             colors: fab.colors,
             confidence: fab.confidence,
           } : undefined,
-          v4: v4Features ? { features: v4Features, queryBase64, hints: v4Hints } : undefined,
-          userColor: null,
           loading: false,
         });
       }
@@ -494,6 +590,7 @@ export default function SearchPage() {
       );
     }
     setStatusMessage("");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // 크롭 영역 선택 완료 → 각 영역별로 검색 시작
@@ -505,7 +602,7 @@ export default function SearchPage() {
         setSearchGroups((prev) => [{
           id: placeholderId,
           type: "image" as const,
-          label: `영역 선택 — 분석 중...`,
+          label: "비슷한 원단을 찾는 중...",
           preview: region.preview,
           results: [],
           activeIndex: 0,
@@ -528,7 +625,7 @@ export default function SearchPage() {
     setSearchGroups((prev) => [{
       id: placeholderId,
       type: "image" as const,
-      label: file.name + " — 분석 중...",
+      label: "비슷한 원단을 찾는 중...",
       preview: URL.createObjectURL(file),
       results: [],
       activeIndex: 0,
@@ -734,20 +831,20 @@ export default function SearchPage() {
       />
       <div className="max-w-[1200px] mx-auto">
         {/* Header */}
-        <div className="text-center mb-10">
+        <div className={`text-center mb-10 ${hasResults ? "hidden sm:block" : ""}`}>
           <h1 className="text-3xl font-extrabold tracking-tight mb-3">
-            <span className="text-gradient">AI</span> 원단 검색
+            사진으로 비슷한 원단 찾기
           </h1>
           <p className="text-gray-400 text-[15px]">
-            이미지를 업로드하거나 텍스트로 검색하세요
+            색·무늬·질감이 비슷한 원단을 보여드려요
           </p>
           <p className="text-gray-400 text-[13px] mt-1.5">
-            📸 가까이서 또렷하게 촬영한 이미지일수록 매칭 정확도가 높아집니다
+            📸 원단이 크고 또렷하게 나온 사진일수록 더 비슷한 원단이 나와요
           </p>
         </div>
 
         {/* 검색 입력 영역 */}
-        <div className="max-w-[680px] mx-auto mb-12 space-y-4">
+        <div className={`max-w-[680px] mx-auto space-y-4 ${hasResults ? "mb-6 sm:mb-12" : "mb-12"}`}>
           {/* 텍스트 검색 */}
           <div className="flex gap-3">
             <input
@@ -770,7 +867,7 @@ export default function SearchPage() {
 
           {/* 이미지 업로드 */}
           <label
-            className={`block bg-white rounded-3xl p-8 text-center border-2 border-dashed cursor-pointer upload-hover ${
+            className={`block bg-white rounded-3xl ${hasResults ? "p-3 sm:p-8" : "p-8"} text-center border-2 border-dashed cursor-pointer upload-hover ${
               dragActive
                 ? "border-[#1E2A3A] bg-[#F6F6F4]"
                 : "border-gray-200"
@@ -789,14 +886,13 @@ export default function SearchPage() {
             <input
               type="file"
               accept="image/*"
-              multiple
               className="hidden"
               onChange={(e) => {
                 if (e.target.files) handleFiles(e.target.files);
                 e.target.value = "";
               }}
             />
-            <div className="w-14 h-14 bg-[rgba(30,42,58,0.06)] rounded-[16px] flex items-center justify-center mx-auto mb-4">
+            <div className={`w-14 h-14 bg-[rgba(30,42,58,0.06)] rounded-[16px] ${hasResults ? "hidden sm:flex" : "flex"} items-center justify-center mx-auto mb-4`}>
               <svg
                 className="w-6 h-6 text-[#1E2A3A]"
                 viewBox="0 0 24 24"
@@ -810,13 +906,13 @@ export default function SearchPage() {
                 <line x1="12" y1="3" x2="12" y2="15" />
               </svg>
             </div>
-            <h3 className="text-lg font-bold mb-1">
-              이미지를 드래그하거나 클릭하여 업로드
+            <h3 className={hasResults ? "text-sm sm:text-lg font-bold sm:mb-1" : "text-lg font-bold mb-1"}>
+              {hasResults ? "다른 사진으로 찾기" : "사진 올리기"}
             </h3>
-            <p className="text-sm text-gray-400 mb-3">
-              여러 장을 한번에 업로드할 수 있습니다
+            <p className={`text-sm text-gray-400 mb-3 ${hasResults ? "hidden sm:block" : ""}`}>
+              눌러서 사진을 고르거나 여기로 끌어다 놓으세요
             </p>
-            <div className="flex gap-2 justify-center">
+            <div className="hidden sm:flex gap-2 justify-center">
               {["JPG", "PNG", "WEBP", "Ctrl+V 붙여넣기"].map((f) => (
                 <span
                   key={f}
@@ -885,9 +981,13 @@ export default function SearchPage() {
                     onQuickView={() => openQuickViewForActive(group.id)}
                     enableKeyboard={groupIdx === 0}
                     selectedColor={group.userColor ?? null}
-                    onColorChange={group.v4 ? (c) => changeGroupColor(group.id, c) : undefined}
+                    onColorChange={group.v4 ? (c) => changeGroupColor(group, c) : undefined}
                     colorOptions={COLOR_NAMES}
                     colorBusy={group.colorBusy}
+                    refining={group.refining}
+                    hasPending={!!group.pending}
+                    onApplyPending={() => applyPending(group.id)}
+                    onInteract={() => markTouched(group.id)}
                   />
                 )}
               </div>

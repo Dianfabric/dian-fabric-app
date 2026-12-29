@@ -134,3 +134,10 @@
 - **2026-09-17 색상 우선 정책 배포** (main @ 5bd75fa): search-v4 색상 비중 40%(CLS35/크롭25/LAB40), 게이트 코드 있음(기본 OFF). 실제 DB 측정: 골든 R@15 57.1 / R@1 40.0 / MRR 0.513, 합성 R@15 80.3. `scripts/exp/results-db-colour.md`. 되돌리기 `SEARCH_V4_COLOR_MODE=normal`.
 - **2026-09-17 실사용 피드백 반영** (main @ 01db01f): ① CIE94 색차(kL=4)+유채/무채 규칙, 색상 45%, 점진 감점 → 골든 R@15 64.1/R@1 44/MRR 0.557 ② 패턴 힌트 보너스/감점(+0.05/−0.03/무지 −0.08), 재랭킹 프롬프트 색상→패턴→질감 ③ 다중 배율 쿼리(2×2/3×3 모자이크, 배율별 kNN max) → 폰 근접샷 FIZE-11 100위 밖 → 재랭킹 후 2위 ④ 쿼리 사진 자동 수집(SEARCH_QUERY_CAPTURE, 버킷 search-queries, scripts/exp/pull-queries.mjs). 검색 시간 3~4초로 증가.
 - **2026-09-17 오후 실제 사진 9장 검증** (main @ aa3bbbd): 패턴 원단은 1~3위, 무지·평직·부클은 정확 SKU 실패(질감 유사 원단 수백 개, DINOv2 224 한계). 색상 칩 UI(16색, SearchComparisonView) + 칩 채널 RPC `search_fabrics_v4_color` + 무채색 사진 WB 보정 비교. 칩은 추가 신호로만(대체 시 손해). 카탈로그 색상명 부정확 다수. 다음: 실사진 라벨링→프로젝션 헤드 학습, 재랭킹 후보 확대, 카탈로그 촬영 표준화. 상세 scripts/exp/final-report.md.
+
+### 2026-12-29 사진 검색 점검 (브랜치 claude/photo-search-pro-fix-9ba76d, 미배포)
+- Gemini 402 = Google 선불 크레딧 소진(사용자 충전 필요). 실패 로그는 `[ai-unavailable]`로 검색(`src/lib/gemini-server.ts`).
+- /search: 벡터 결과 먼저 표시 → 확대 보정·분석·재랭킹은 뒤에서. 보던 원단은 고정, 만진 뒤에는 "새 1위부터 보기" 버튼으로만 순서 변경.
+- 업로드 축소, 세로 폰사진(EXIF) 임베딩 오류 수정, 영역 선택 상자 기본 표시, 메뉴·/fabrics에 사진 검색 진입점.
+- 점수: 모자이크 −0.06, 무채색 색 비교 제한 → 골든 R@15 52.2 → 60.6. 상세 `scripts/exp/results-2026-12-29.md`.
+- 다음 후보: Vercel 함수 지역을 DB(뭄바이) 가까이로 옮겨 미리보기 배포에서 측정.

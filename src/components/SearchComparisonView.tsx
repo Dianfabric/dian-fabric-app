@@ -39,6 +39,13 @@ type Props = {
   onColorChange?: (color: string | null) => void;
   colorOptions?: { name: string; hex: string }[];
   colorBusy?: boolean;
+  /** 첫 결과를 보여준 뒤 뒤에서 순서를 다듬는 중 */
+  refining?: boolean;
+  /** 다듬은 순서가 준비됨 → 버튼으로 적용 */
+  hasPending?: boolean;
+  onApplyPending?: () => void;
+  /** 사용자가 결과를 보기 시작함 (이후 목록 순서를 자동으로 바꾸지 않기 위해) */
+  onInteract?: () => void;
 };
 
 export default function SearchComparisonView({
@@ -59,21 +66,28 @@ export default function SearchComparisonView({
   onColorChange,
   colorOptions = [],
   colorBusy = false,
+  refining = false,
+  hasPending = false,
+  onApplyPending,
+  onInteract,
 }: Props) {
   const waitlistRef = useRef<HTMLDivElement>(null);
   const active = results[activeIndex];
+
+  const [showColors, setShowColors] = useState(false); // 휴대폰에서는 접어 두고 결과를 먼저 보여준다
 
   // 컬러웨이 (활성 fabric의 다른 컬러 변형)
   const [variants, setVariants] = useState<Variant[]>([]);
   const [hoveredVariant, setHoveredVariant] = useState<Variant | null>(null);
 
-  // 활성 카드를 시야 안으로 스크롤
+  // 활성 카드를 대기열 안에서만 스크롤 (scrollIntoView는 휴대폰에서 페이지 전체를 움직인다)
   useEffect(() => {
-    if (!waitlistRef.current) return;
-    const card = waitlistRef.current.querySelector<HTMLElement>(
-      `[data-idx="${activeIndex}"]`
-    );
-    if (card) card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    const list = waitlistRef.current;
+    const card = list?.querySelector<HTMLElement>(`[data-idx="${activeIndex}"]`);
+    if (!list || !card) return;
+    const l = list.getBoundingClientRect(), c = card.getBoundingClientRect();
+    if (c.top < l.top) list.scrollBy({ top: c.top - l.top - 8, behavior: "smooth" });
+    else if (c.bottom > l.bottom) list.scrollBy({ top: c.bottom - l.bottom + 8, behavior: "smooth" });
   }, [activeIndex]);
 
   // 활성 fabric 변경 시 컬러 변형 로드
@@ -151,15 +165,27 @@ export default function SearchComparisonView({
         </button>
       </div>
 
+      {/* 순서 다듬기 상태 */}
+      {(refining || hasPending) && (
+        <div aria-live="polite" className="sticky top-[72px] z-20 mb-4 flex items-center justify-between gap-3 rounded-lg border border-[#D9DEE5] bg-[#F3F5F7] px-4 py-2.5 text-[13px] text-[#1E2A3A]">
+          <span>{hasPending ? "더 비슷한 순서로 다시 정리했어요." : "지금 바로 보셔도 돼요. 순서를 한 번 더 다듬고 있어요…"}</span>
+          {hasPending && (
+            <button type="button" onClick={onApplyPending} className="shrink-0 rounded-md bg-[#1E2A3A] px-3 py-1.5 text-xs font-bold text-white">
+              새 1위부터 보기
+            </button>
+          )}
+        </div>
+      )}
+
       {/* 3열 비교 그리드 */}
-      <div className="grid grid-cols-1 lg:grid-cols-[1.2fr_1.2fr_1fr] gap-4">
+      <div onPointerDown={onInteract} onWheel={onInteract} onTouchMove={onInteract} className="grid grid-cols-1 lg:grid-cols-[1.2fr_1.2fr_1fr] gap-4">
         {/* 좌: 업로드 원단 */}
         <div className="bg-white rounded-2xl overflow-hidden shadow-[0_1px_4px_rgba(0,0,0,0.04)]">
           <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
             <span className="text-xs font-bold text-[#4A90E2]">📤 내가 업로드한 원단</span>
           </div>
           <div
-            className="h-[380px] bg-gray-50 cursor-zoom-in relative"
+            className="h-[150px] lg:h-[380px] bg-gray-50 cursor-zoom-in relative"
             onClick={onPreviewClick}
           >
             {preview ? (
@@ -180,18 +206,18 @@ export default function SearchComparisonView({
               </div>
             )}
           </div>
-          <div className="px-6 py-5">
-            <div className="text-xl font-extrabold mb-1">
+          <div className="px-4 py-3 lg:px-6 lg:py-5">
+            <div className="hidden lg:block text-xl font-extrabold mb-1">
               {type === "image" ? "업로드 이미지" : label}
             </div>
-            <div className="text-sm text-gray-500 mb-4">
+            <div className="hidden lg:block text-sm text-gray-500 mb-4">
               {new Date().toLocaleDateString("ko-KR")} 검색
             </div>
 
             {geminiInfo && (
-              <div className="rounded-xl p-4 bg-gradient-to-br from-[rgba(74,144,226,0.06)] to-[rgba(74,144,226,0.02)]">
+              <div className="hidden lg:block rounded-xl p-4 bg-gradient-to-br from-[rgba(74,144,226,0.06)] to-[rgba(74,144,226,0.02)]">
                 <div className="text-xs font-bold text-[#4A90E2] mb-2 tracking-wider">
-                  🤖 AI 분석 (Gemini 3 Flash)
+                  🤖 AI 사진 분석
                 </div>
                 <InfoRow label="위치" value={geminiInfo.location} />
                 <InfoRow
@@ -215,12 +241,17 @@ export default function SearchComparisonView({
             )}
 
             {onColorChange && colorOptions.length > 0 && (
-              <div className="mt-3 rounded-xl p-4 bg-[rgba(30,42,58,0.03)]">
+              <div className="lg:mt-3 rounded-xl p-3 lg:p-4 bg-[rgba(30,42,58,0.03)]">
+                <button type="button" aria-expanded={showColors} onClick={() => setShowColors(!showColors)} className="flex w-full items-center justify-between text-[13px] font-semibold text-gray-700 lg:hidden">
+                  <span>{selectedColor ? `색상: ${selectedColor}` : "사진 색이 실제와 다른가요? 색상 고르기"}</span>
+                  <span aria-hidden="true">{colorBusy ? "찾는 중…" : showColors ? "▲" : "▼"}</span>
+                </button>
+                <div className={`${showColors ? "mt-3 block" : "hidden"} lg:block`}>
                 <div className="flex items-center justify-between mb-2">
                   <div className="text-xs font-bold text-gray-600 tracking-wider">🎨 이 원단의 색상</div>
                   {colorBusy && <div className="text-[11px] text-gray-400">재검색 중...</div>}
                 </div>
-                <div className="text-[11px] text-gray-400 mb-2">사진 색이 실제와 다르면 골라주세요. 고른 색상 안에서 다시 찾습니다.</div>
+                <div className="text-[11px] text-gray-400 mb-2">사진 색이 실제와 다르면 골라주세요. 그 색에 가까운 원단을 먼저 찾습니다.</div>
                 <div className="flex flex-wrap gap-1.5">
                   {colorOptions.map((c) => {
                     const on = selectedColor === c.name;
@@ -237,6 +268,7 @@ export default function SearchComparisonView({
                       </button>
                     );
                   })}
+                </div>
                 </div>
               </div>
             )}

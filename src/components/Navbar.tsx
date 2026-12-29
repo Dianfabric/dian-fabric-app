@@ -11,6 +11,7 @@ export default function Navbar() {
   const supabase = createCatalogBrowserClient();
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const isFabrics = pathname === "/" || pathname === "/fabrics" || pathname.startsWith("/fabric/");
+  const isPhotoSearch = pathname === "/search";
   const isInquiryCart = pathname === "/cart" || pathname === "/inquiry-cart";
   const isAccount = pathname === "/account" || pathname === "/login" || pathname === "/signup" || pathname.startsWith("/profile/");
 
@@ -63,7 +64,7 @@ export default function Navbar() {
           />
         </Link>
 
-        <nav className="flex gap-[14px] sm:gap-[26px] text-[13px] sm:text-[14px] tracking-[.02em]" style={{ color: "var(--navy2)" }}>
+        <nav className="flex gap-[14px] sm:gap-[26px] whitespace-nowrap text-[13px] sm:text-[14px] tracking-[.02em]" style={{ color: "var(--navy2)" }}>
           <Link
             href="/fabrics"
             prefetch={false}
@@ -71,8 +72,23 @@ export default function Navbar() {
               isFabrics ? "font-semibold text-[var(--navy)]" : ""
             }`}
           >
-            원단 컬렉션
+            원단<span className="hidden sm:inline"> 컬렉션</span>
             {isFabrics && (
+              <span
+                className="absolute left-0 right-0 -bottom-px h-[2px]"
+                style={{ background: "var(--navy)" }}
+              />
+            )}
+          </Link>
+          <Link
+            href="/search"
+            prefetch={false}
+            className={`py-2 relative hover:text-[var(--navy)] transition-colors ${
+              isPhotoSearch ? "font-semibold text-[var(--navy)]" : ""
+            }`}
+          >
+            사진 검색
+            {isPhotoSearch && (
               <span
                 className="absolute left-0 right-0 -bottom-px h-[2px]"
                 style={{ background: "var(--navy)" }}
@@ -112,7 +128,7 @@ export default function Navbar() {
             )}
           </Link>
           {isLoggedIn ? (
-            <button type="button" onClick={signOut} className="py-2 hover:text-[var(--navy)] transition-colors">
+            <button type="button" onClick={signOut} className="hidden sm:block py-2 hover:text-[var(--navy)] transition-colors">
               로그아웃
             </button>
           ) : null}

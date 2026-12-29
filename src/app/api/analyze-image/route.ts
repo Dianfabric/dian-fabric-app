@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { aiUnavailable, callGemini } from "@/lib/gemini-server";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -66,45 +67,21 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "이미지가 필요합니다" }, { status: 400 });
     }
 
-    const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
-    if (!GEMINI_API_KEY) {
-      return NextResponse.json({ error: "Gemini API 키 미설정" }, { status: 500 });
-    }
-
     const buffer = Buffer.from(await file.arrayBuffer());
     const base64 = buffer.toString("base64");
     const mimeType = file.type || "image/jpeg";
 
-    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${GEMINI_API_KEY}`;
-
-    const response = await fetch(apiUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{
-          parts: [
-            { inline_data: { mime_type: mimeType, data: base64 } },
-            { text: GEMINI_PROMPT },
-          ],
-        }],
-        generationConfig: {
-          temperature: 0.1,
-          maxOutputTokens: 1024,
-        },
-      }),
-    });
-
-    if (!response.ok) {
-      const errText = await response.text();
-      console.error("Gemini API error:", errText.slice(0, 200));
-      return NextResponse.json({ error: "Gemini 분석 실패" }, { status: 500 });
-    }
-
-    const data = await response.json();
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-    if (!text) {
-      return NextResponse.json({ error: "Gemini 응답 없음" }, { status: 500 });
-    }
+    const answer = await callGemini("analyze-image", "gemini-3-flash-preview", {
+      contents: [{
+        parts: [
+          { inline_data: { mime_type: mimeType, data: base64 } },
+          { text: GEMINI_PROMPT },
+        ],
+      }],
+      generationConfig: { temperature: 0.1, maxOutputTokens: 1024 },
+    }, 20000);
+    if (!answer.ok) return NextResponse.json(aiUnavailable(answer), { status: 503 });
+    const text = answer.text;
 
     const cleaned = text.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

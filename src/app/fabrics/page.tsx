@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect, useCallback, useRef } from "react";
+import Link from "next/link";
 import FabricCard from "@/components/FabricCard";
 import QuickViewPanel from "@/components/QuickViewPanel";
 import type { Fabric } from "@/lib/types";
@@ -328,6 +329,24 @@ export default function FabricsPage() {
             {loading && searchQuery ? "검색 중..." : "검색"}
           </button>
         </form>
+
+        {/* 사진 검색 진입점 */}
+        <Link
+          href="/search"
+          prefetch={false}
+          className="mt-3 mx-auto flex w-full sm:w-[486px] items-center gap-3 rounded-[3px] px-4 py-3 text-left transition-colors hover:border-[var(--navy)]"
+          style={{ background: "var(--soft)", border: "1px solid var(--line)", color: "var(--navy)" }}
+        >
+          <svg className="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M4 8h3l1.6-2.5h6.8L17 8h3a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z" />
+            <circle cx="12" cy="13.2" r="3.6" />
+          </svg>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[14px] font-semibold">사진으로 비슷한 원단 찾기</span>
+            <span className="block text-[12px]" style={{ color: "var(--navy2)" }}>참고 사진을 올리면 색·무늬·질감이 비슷한 원단을 보여드려요</span>
+          </span>
+          <span aria-hidden="true" className="text-[16px]">→</span>
+        </Link>
 
         {/* Search result indicator */}
         {searchQuery && (

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import sharp from "sharp";
+import { aiUnavailable, callGemini } from "@/lib/gemini-server";
 
 /**
  * POST /api/rank-v4 — final rerank of the top-N candidates with ONE Gemini Flash call.
@@ -28,7 +29,7 @@ const prompt = (n: number) => `당신은 원단 전문가입니다. 이미지 1�
 
 async function fetchResized(url: string, size: number): Promise<Buffer | null> {
   try {
-    const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 10000);
+    const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 8000);
     const res = await fetch(url, { signal: ctrl.signal }); clearTimeout(t);
     if (!res.ok) return null;
     return await sharp(Buffer.from(await res.arrayBuffer())).rotate().resize(size, size, { fit: "cover" }).jpeg({ quality: 82 }).toBuffer();
@@ -38,8 +39,6 @@ async function fetchResized(url: string, size: number): Promise<Buffer | null> {
 export async function POST(request: NextRequest) {
   const t0 = Date.now();
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) return NextResponse.json({ error: "GEMINI_API_KEY 미설정" }, { status: 500 });
     const { queryImageBase64, candidates, topN } = await request.json() as { queryImageBase64: string; candidates: { id: string; image_url: string }[]; topN?: number };
     if (!queryImageBase64 || !candidates?.length) return NextResponse.json({ error: "queryImageBase64와 candidates 필수" }, { status: 400 });
 
@@ -53,18 +52,13 @@ export async function POST(request: NextRequest) {
     valid.forEach((v, i) => { parts.push({ text: `이미지 ${i + 2} (후보 ${i + 1}):` }); parts.push({ inline_data: { mime_type: "image/jpeg", data: v.b.toString("base64") } }); });
     parts.push({ text: prompt(valid.length) });
 
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${apiKey}`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      // thinkingBudget 0: Gemini 2.5 Flash's default reasoning tokens count against maxOutputTokens and truncated the JSON
-      body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.1, maxOutputTokens: 8192, responseMimeType: "application/json", thinkingConfig: { thinkingBudget: 0 } } }),
-    });
-    if (!res.ok) { const err = await res.text(); console.error("gemini rerank error", res.status, err.slice(0, 300)); return NextResponse.json({ error: `Gemini ${res.status}` }, { status: 502 }); }
-    const data = await res.json();
-    const cand = data?.candidates?.[0];
-    const text: string = (cand?.content?.parts || []).map((p: { text?: string }) => p.text || "").join("").trim() || "[]";
+    // thinkingBudget 0: Gemini 2.5 Flash's default reasoning tokens count against maxOutputTokens and truncated the JSON
+    const answer = await callGemini("rank-v4", MODEL, { contents: [{ parts }], generationConfig: { temperature: 0.1, maxOutputTokens: 8192, responseMimeType: "application/json", thinkingConfig: { thinkingBudget: 0 } } }, 35000);
+    if (!answer.ok) return NextResponse.json(aiUnavailable(answer), { status: 503 });
+    const text = answer.text;
     let parsed: { idx: number; score: number; reason?: string }[] = [];
     try { const j = JSON.parse(text.replace(/```json\n?/g, "").replace(/```\n?/g, "")); parsed = Array.isArray(j) ? j : Array.isArray(j?.rankings) ? j.rankings : Array.isArray(j?.results) ? j.results : []; } catch { parsed = []; }
-    if (!parsed.length) console.warn("rank-v4: unparsable Gemini answer", { finishReason: cand?.finishReason, head: text.slice(0, 200) });
+    if (!parsed.length) console.warn("rank-v4: unparsable Gemini answer", { finishReason: answer.finishReason, head: text.slice(0, 200) });
 
     const seen = new Set<string>();
     const ranked: { id: string; score: number; reason: string }[] = [];

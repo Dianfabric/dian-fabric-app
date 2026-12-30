@@ -11,9 +11,12 @@ import { shrinkImage } from "@/lib/shrink-image";
 const FETCH_COUNT = 50;   // 텍스트 검색용
 const IMAGE_FETCH_COUNT = 100; // 이미지 검색: 후보 100개 → Gemini 랭킹
 const CACHE_KEY = "dian-search-cache";
-// v4 파이프라인(기본): 서버측 DINOv2(fp16) 임베딩 + LAB 색상 + 소프트 스코어링 + Gemini 개별이미지 재랭킹.
+// v4 파이프라인(기본): 서버측 DINOv2(fp16) 임베딩 + LAB 색상 + 소프트 스코어링.
 // 브라우저 모델 다운로드 없음. 비상시 NEXT_PUBLIC_SEARCH_V4=0 으로 끄면 기존 브라우저 q8 경로로 되돌아간다.
 const USE_V4 = process.env.NEXT_PUBLIC_SEARCH_V4 !== "0";
+// 외부 AI(Gemini)의 사진 분석·재정렬은 기본으로 끈다. 켜져 있지 않으면 부르지도 기다리지도 않는다.
+// 다시 쓰려면 NEXT_PUBLIC_SEARCH_AI=1 로 빌드한다. (원단 등록 분류 등 다른 기능의 Gemini 사용과는 무관)
+const USE_AI = process.env.NEXT_PUBLIC_SEARCH_AI === "1";
 const V4_RERANK_TOP = 20;
 const ANALYZE_WAIT_MS = 12000; // 정밀 정렬 단계에서 사진 분석을 기다리는 최대 시간
 
@@ -280,6 +283,7 @@ export default function SearchPage() {
   };
 
   const rankV4 = async (queryBase64: string, candidates: SearchResult[]): Promise<SearchResult[]> => {
+    if (!USE_AI) return candidates;
     try {
       const top = candidates.slice(0, V4_RERANK_TOP);
       const res = await fetch("/api/rank-v4", {
@@ -315,7 +319,7 @@ export default function SearchPage() {
       const features = { ...ctx.features, scales };
       const { results } = await searchV4(features, { ...ctx.hints, userColor: color }, IMAGE_FETCH_COUNT);
       if (!isCurrent()) return;
-      const rerank = !ctx.aiDown && results.length > 5;
+      const rerank = USE_AI && !ctx.aiDown && results.length > 5;
       setSearchGroups((prev) => prev.map((g) => (g.id === groupId
         ? { ...g, results: results.filter((r) => !g.dismissed?.includes(r.id)), v4: { ...ctx, features }, activeIndex: 0, touched: false, colorBusy: false, refining: rerank } : g)));
       if (!rerank) return;
@@ -338,6 +342,7 @@ export default function SearchPage() {
   };
 
   const analyzeWithGemini = async (file: File, onUnavailable?: () => void): Promise<GeminiFabric[]> => {
+    if (!USE_AI) return [];
     try {
       const formData = new FormData();
       formData.append("image", file);
@@ -386,6 +391,7 @@ export default function SearchPage() {
     queryMimeType: string,
     candidates: SearchResult[],
   ): Promise<SearchResult[]> => {
+    if (!USE_AI) return candidates;
     try {
       const candidateUrls = candidates.map((c) => c.image_url || "");
       const candidateIds = candidates.map((c) => c.id);
@@ -428,7 +434,7 @@ export default function SearchPage() {
   // v4 검색: ① 임베딩 → 벡터 검색 결과를 바로 표시 ② 사진 분석·확대 보정·AI 재랭킹은 뒤에서 반영
   // 첫 결과를 표시했으면 true. false면 기존(브라우저 모델) 경로로 넘어간다.
   const searchProgressive = async (file: File, groupId: string): Promise<boolean> => {
-    let aiDown = false;
+    let aiDown = !USE_AI;
     const analysis = analyzeWithGemini(file, () => { aiDown = true; });
     let features: V4Features, first: SearchResult[];
     try {
@@ -555,7 +561,7 @@ export default function SearchPage() {
 
           // STEP 2: Gemini 최종 랭킹 (15개 초과면 GPT-4o 그리드 랭킹)
           if (dinoResults.length > 15) {
-            setStatusMessage(`${fab.location} AI 최종 비교 중... (${i + 1}/${fabricsToSearch.length})`);
+            if (USE_AI) setStatusMessage(`${fab.location} AI 최종 비교 중... (${i + 1}/${fabricsToSearch.length})`);
             finalResults = await rankWithGemini(queryBase64, file.type || "image/jpeg", dinoResults);
           } else {
             finalResults = dinoResults;

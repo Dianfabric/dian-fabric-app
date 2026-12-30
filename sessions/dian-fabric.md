@@ -142,3 +142,9 @@
 - 점수: 모자이크 −0.06, 무채색 색 비교 제한 → 골든 R@15 52.2 → 60.6. 상세 `scripts/exp/results-2026-12-29.md`.
 - 2026-12-30: 사진 검색에서 Gemini 분석·재정렬을 기본으로 끔(다시 켜려면 NEXT_PUBLIC_SEARCH_AI=1 로 빌드). 원단 등록 분류의 Gemini는 그대로.
 - 다음 후보: Vercel 함수 지역을 DB(뭄바이) 가까이로 옮겨 미리보기 배포에서 측정.
+
+### 2026-12-30 질감 색인 (브랜치 claude/photo-search-pro-fix-9ba76d, 미배포)
+- 우리 원단 사진으로 학습한 질감·무늬 비교로 사진 검색 순위를 매김. `src/lib/texture-index.ts`, `data/texture-index.bin`(3.5MB, 16,880개), 끄기 `SEARCH_TEXTURE=0`.
+- 처음 보는 디자인 모의 사진 350장: 상위 10개 무늬 일치 27→43%, 색 일치 유지. 골든 R@15 60.6→65.9. 상세·재생성 방법 `scripts/exp/results-texture.md`.
+- DAVIS 285개(14개 디자인)는 DB emb_v4가 비어 있음 → 새 색인에는 포함, DB 채우기는 승인 필요.
+- `/api/fabrics/[id]`가 select * 로 임베딩까지 내려보냄(응답 약 35KB) → 컬럼 제한 후보.

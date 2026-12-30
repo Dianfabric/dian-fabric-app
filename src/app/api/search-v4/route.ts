@@ -4,9 +4,10 @@ import { getHiddenFabricIds } from "@/lib/visibility";
 import { toVectorString } from "@/lib/dino-server";
 import { signatureSimilarity, photoColorSimilarity, type ColorSignature, type LabCluster } from "@/lib/color-lab";
 import { colorByName, colorFamily } from "@/lib/color-names";
+import { loadTextureIndex, project, rankTexture, colorSimilarity, chipSimilarity, type TextureIndex, type TextureRow } from "@/lib/texture-index";
 
 /**
- * POST /api/search-v4 — photo similarity search, v4 pipeline.
+ * POST /api/search-v4 — photo similarity search. Default engine: texture index (see USE_TEXTURE); below: the vector pipeline.
  *
  *   1. candidates = kNN on emb_v4 (full CLS) ∪ kNN on emb_v4_crop (centre-crop patch mean), both similarities
  *      computed in Postgres (RPC search_fabrics_v4_pair, supabase/v4-search-rpc-v2.sql) — no colour / pattern hard filter
@@ -51,6 +52,28 @@ const COLOR_POLICY = {
   normal: { weights: W, gateMin: 0, gatePenalty: 0, softPenalty: 0 },
 } as const;
 
+/**
+ * Default engine since 2026-12-30: the texture index (src/lib/texture-index.ts) ranks the whole catalogue in memory.
+ * The pgvector pipeline documented above is the fallback: SEARCH_TEXTURE=0, body.engine = "vector", or no index file.
+ */
+const USE_TEXTURE = process.env.SEARCH_TEXTURE !== "0";
+const RESULT_COLS = "id,name,color_code,supplier,image_url,image_path,fabric_type,pattern_detail,notes";
+/** Rows registered after the index file was built, projected from their DB vectors; re-read every 10 minutes. */
+let newer: { at: number; rows: Promise<TextureRow[]> } | undefined;
+function newerRows(supabase: ReturnType<typeof createServiceClient>, ix: TextureIndex): Promise<TextureRow[]> {
+  if (!newer || Date.now() - newer.at > 600_000) {
+    const rows = (async () => {
+      const { data, error } = await supabase.from("fabrics").select("id,emb_v4,emb_v4_crop,color_sig")
+        .gt("created_at", ix.builtAt).not("emb_v4", "is", null).order("created_at", { ascending: false }).limit(300);
+      if (error) throw new Error(error.message);
+      return ((data || []) as { id: string; emb_v4: string; emb_v4_crop: string | null; color_sig: ColorSignature | null }[])
+        .filter((r) => r.emb_v4_crop).map((r) => ({ id: r.id, ...project(ix, JSON.parse(r.emb_v4), JSON.parse(r.emb_v4_crop!)), color: r.color_sig?.raw ?? [] }));
+    })().catch((e) => { newer = undefined; console.warn("[texture-index] newer rows unavailable:", e.message); return []; });
+    newer = { at: Date.now(), rows };
+  }
+  return newer.rows;
+}
+
 type Vec = number[];
 type Candidate = {
   id: string; name: string; color_code: string | null; supplier: string | null; image_url: string; image_path: string | null;
@@ -80,6 +103,26 @@ export async function POST(request: NextRequest) {
     const userColor = colorByName(typeof hints.userColor === "string" ? hints.userColor : null);
 
     const supabase = createServiceClient();
+
+    const index = USE_TEXTURE && body.engine !== "vector" && mode === "colorway" && Array.isArray(qCrop) && qCrop.length === 768 && qColor?.raw?.length ? await loadTextureIndex() : null;
+    if (index) {
+      const photo = qColor!.raw;
+      // a colour chip means "the photo's colour is wrong / I want this colour": the chip leads, the photo breaks ties
+      const colorOf = (c: LabCluster[]) => (userColor ? 0.85 * chipSimilarity(userColor.lab, c) + 0.15 * colorSimilarity(photo, c) : colorSimilarity(photo, c));
+      const hits = rankTexture(index, project(index, qCls, qCrop!), colorOf, matchCount + 40, await newerRows(supabase, index));
+      // current names / images from the DB; hidden and deleted rows drop out here
+      const parts = await Promise.all([0, 150, 300].filter((i) => i < hits.length).map((i) => // short id lists keep the URL small
+        supabase.from("fabrics").select(RESULT_COLS).in("id", hits.slice(i, i + 150).map((h) => h.id)).eq("is_active", true).not("image_url", "is", null)));
+      const error = parts.find((p) => p.error)?.error;
+      const data = parts.flatMap((p) => (p.data || []) as unknown as { id: string }[]);
+      if (!error && data.length) {
+        const rows = new Map(data.map((f) => [f.id, f]));
+        const results = hits.filter((h) => rows.has(h.id)).slice(0, matchCount)
+          .map((h) => ({ ...rows.get(h.id)!, similarity: h.score, s_texture: h.texture, s_pattern: h.pattern, s_color: h.color }));
+        return NextResponse.json({ results, total: index.n, engine: "texture", mode: "colorway", userColor: userColor?.name ?? null, ms: Date.now() - t0 });
+      }
+      console.warn("[texture-index] row lookup failed, using the vector search:", error?.message ?? "no rows");
+    }
     const hiddenP = getHiddenFabricIds(supabase);
     // Zoom invariance: besides the query itself, search with its 2x2 / 3x3 mosaic embeddings (see dino-server "scales")
     // and keep, per candidate, the best similarity over the scales. Phone close-ups magnify the weave 2-3x compared
@@ -176,7 +219,7 @@ export async function POST(request: NextRequest) {
 
     // the colour signature is a third of the payload and the page does not use it (scripts/exp asks for it with debug)
     if (!body.debug) results = results.map((r) => ({ ...r, color_sig: undefined }));
-    return NextResponse.json({ results, total: scored.length, mode, colorMode, userColor: userColor?.name ?? null, weights: w, gated: scored.filter((s) => s.color_gated).length, ms: Date.now() - t0 });
+    return NextResponse.json({ results, total: scored.length, engine: "vector", mode, colorMode, userColor: userColor?.name ?? null, weights: w, gated: scored.filter((s) => s.color_gated).length, ms: Date.now() - t0 });
   } catch (e) {
     console.error("search-v4 error", e);
     return NextResponse.json({ error: "검색 실패: " + (e instanceof Error ? e.message : String(e)) }, { status: 500 });

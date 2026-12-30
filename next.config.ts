@@ -9,6 +9,7 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/embed": [ONNX_LINUX_BIN],
     "/api/classify": [ONNX_LINUX_BIN],
+    "/api/search-v4": ["./data/texture-index.bin"], // read with fs at runtime (src/lib/texture-index.ts)
   },
   // keep the function bundles small: drop the macOS / Windows / arm64 runtimes and the browser wasm builds
   outputFileTracingExcludes: {

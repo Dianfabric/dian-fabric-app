@@ -271,7 +271,7 @@ export default function SearchPage() {
     features: V4Features,
     hints: { patternDetail?: string; fabricType?: string; colorNames?: { name: string; pct: number }[]; userColor?: string | null },
     matchCount: number,
-  ): Promise<{ results: SearchResult[] }> => {
+  ): Promise<{ results: SearchResult[]; engine?: "texture" | "vector" }> => {
     const res = await fetch("/api/search-v4", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -279,7 +279,7 @@ export default function SearchPage() {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "검색 실패");
-    return { results: data.results || [] };
+    return { results: data.results || [], engine: data.engine };
   };
 
   const rankV4 = async (queryBase64: string, candidates: SearchResult[]): Promise<SearchResult[]> => {
@@ -436,11 +436,14 @@ export default function SearchPage() {
   const searchProgressive = async (file: File, groupId: string): Promise<boolean> => {
     let aiDown = !USE_AI;
     const analysis = analyzeWithGemini(file, () => { aiDown = true; });
-    let features: V4Features, first: SearchResult[];
+    let features: V4Features, first: SearchResult[], final: boolean;
     try {
       features = await embedOnServer(file);
       setStatusMessage("비슷한 원단을 찾는 중...");
-      first = (await searchV4(features, {}, IMAGE_FETCH_COUNT)).results;
+      const found = await searchV4(features, {}, IMAGE_FETCH_COUNT);
+      first = found.results;
+      // 학습한 질감 색인으로 찾은 결과는 그대로 최종 순서다. 확대 보정은 예전(벡터) 검색에만 필요하다.
+      final = found.engine === "texture" && !USE_AI;
     } catch (e) {
       console.warn("v4 search failed, falling back to the browser model", e);
       return false;
@@ -448,13 +451,14 @@ export default function SearchPage() {
     const queryBase64 = await fileToBase64(file);
     searchRev.current.set(groupId, 1);
     const isCurrent = () => searchRev.current.get(groupId) === 1;
-    const scalesPromise = embedScalesOnServer(file);
+    const scalesPromise = final ? Promise.resolve(undefined) : embedScalesOnServer(file);
     scalesByGroup.current.set(groupId, scalesPromise);
     setSearchGroups((prev) => prev.map((g) => (g.id === groupId ? {
-      ...g, label: "사진과 비슷한 원단", results: first, activeIndex: 0, loading: false, refining: true,
+      ...g, label: "사진과 비슷한 원단", results: first, activeIndex: 0, loading: false, refining: !final,
       v4: { features, queryBase64, hints: {} }, userColor: null,
     } : g)));
     setStatusMessage("");
+    if (final) return true;
 
     // ② 뒤에서 다듬기 — 어느 단계가 실패해도 첫 결과는 그대로 남는다
     try {

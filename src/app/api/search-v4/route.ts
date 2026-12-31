@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase";
 import { getHiddenFabricIds } from "@/lib/visibility";
+import { getOutdoorFabricIds, isOutdoor } from "@/lib/outdoor";
 import { toVectorString } from "@/lib/dino-server";
 import { signatureSimilarity, photoColorSimilarity, type ColorSignature, type LabCluster } from "@/lib/color-lab";
 import { colorByName, colorFamily } from "@/lib/color-names";
@@ -103,18 +104,19 @@ export async function POST(request: NextRequest) {
     const userColor = colorByName(typeof hints.userColor === "string" ? hints.userColor : null);
 
     const supabase = createServiceClient();
+    const outdoorP = getOutdoorFabricIds(supabase); // never in the photo results (src/lib/outdoor.ts)
 
     const index = USE_TEXTURE && body.engine !== "vector" && mode === "colorway" && Array.isArray(qCrop) && qCrop.length === 768 && qColor?.raw?.length ? await loadTextureIndex() : null;
     if (index) {
       const photo = qColor!.raw;
       // a colour chip means "the photo's colour is wrong / I want this colour": the chip leads, the photo breaks ties
       const colorOf = (c: LabCluster[]) => (userColor ? 0.85 * chipSimilarity(userColor.lab, c) + 0.15 * colorSimilarity(photo, c) : colorSimilarity(photo, c));
-      const hits = rankTexture(index, project(index, qCls, qCrop!), colorOf, matchCount + 40, await newerRows(supabase, index));
+      const hits = rankTexture(index, project(index, qCls, qCrop!), colorOf, matchCount + 40, await newerRows(supabase, index), await outdoorP);
       // current names / images from the DB; hidden and deleted rows drop out here
       const parts = await Promise.all([0, 150, 300].filter((i) => i < hits.length).map((i) => // short id lists keep the URL small
         supabase.from("fabrics").select(RESULT_COLS).in("id", hits.slice(i, i + 150).map((h) => h.id)).eq("is_active", true).not("image_url", "is", null)));
       const error = parts.find((p) => p.error)?.error;
-      const data = parts.flatMap((p) => (p.data || []) as unknown as { id: string }[]);
+      const data = parts.flatMap((p) => (p.data || []) as unknown as { id: string; fabric_type: string | null; image_path: string | null }[]).filter((f) => !isOutdoor(f));
       if (!error && data.length) {
         const rows = new Map(data.map((f) => [f.id, f]));
         const results = hits.filter((h) => rows.has(h.id)).slice(0, matchCount)
@@ -147,7 +149,7 @@ export async function POST(request: NextRequest) {
     const family = userColor ? colorFamily(userColor.name) : [];
     const colorCalls = userColor ? [...queries.map((q) => callColorRpc(q, userColor.name)), ...family.slice(1).map((n) => callColorRpc(queries[0], n))] : [];
     const lists = await Promise.all([...queries.map(callRpc), ...colorCalls]);
-    const hidden = await hiddenP;
+    const hidden = await hiddenP, outdoor = await outdoorP;
     const firstError = lists.find((r) => r.error)?.error;
     if (lists.every((r) => r.error)) return NextResponse.json({ error: "후보 검색 실패: " + firstError!.message }, { status: 500 });
     const merged = new Map<string, Candidate>();
@@ -156,7 +158,7 @@ export async function POST(request: NextRequest) {
     lists.forEach((r, i) => {
       const margin = isMosaic(i) ? MOSAIC_MARGIN : 0;
       for (const c of (r.data || []) as Candidate[]) {
-        if (hidden.has(c.id)) continue;
+        if (hidden.has(c.id) || outdoor.has(c.id) || isOutdoor(c)) continue;
         const sCls = (c.s_cls ?? 0) - margin, sCrop = (c.s_crop ?? 0) - margin;
         const prev = merged.get(c.id);
         if (!prev) merged.set(c.id, { ...c, s_cls: sCls, s_crop: sCrop });

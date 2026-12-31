@@ -131,9 +131,10 @@ export type TextureRow = { id: string; z: Float32Array; p: Float32Array; color: 
 export type TextureHit = { id: string; score: number; texture: number; pattern: number; color: number };
 
 /** Rank the whole catalogue (plus `extra` rows newer than the file). `colorOf` scores the LAB clusters of a row, 0..1. */
-export function rankTexture(ix: TextureIndex, q: { z: Float32Array; p: Float32Array }, colorOf: (c: LabCluster[]) => number, top: number, extra: TextureRow[] = []): TextureHit[] {
+export function rankTexture(ix: TextureIndex, q: { z: Float32Array; p: Float32Array }, colorOf: (c: LabCluster[]) => number, top: number, extra: TextureRow[] = [], skip: Set<string> = new Set()): TextureHit[] {
   const hits: TextureHit[] = [];
   const add = (id: string, z: Float32Array, p: Float32Array, c: LabCluster[]) => {
+    if (skip.has(id)) return;
     let t = 0, s = 0;
     for (let k = 0; k < ix.dim; k++) t += q.z[k] * z[k];
     for (let k = 0; k < ix.tags; k++) s += q.p[k] * p[k];
